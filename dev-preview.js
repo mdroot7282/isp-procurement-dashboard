@@ -1,11 +1,17 @@
 (function initializeDevelopmentPreview() {
   const DEVELOPMENT_BANNER_TEXT = "PREVIEW VERSION • SAMPLE PROCUREMENT DATA • SHAREPOINT INTEGRATION PENDING";
+  const APPROVED_PREVIEW_HOSTNAME = "mdroot7282.github.io";
+  const APPROVED_PREVIEW_PATH_PREFIX = "/isp-procurement-dashboard/";
 
-  function isDevelopmentHostname(hostname) {
-    const normalized = String(hostname || "").trim().toLowerCase();
-    return normalized === "localhost"
-      || normalized === "127.0.0.1"
-      || normalized.endsWith(".app.github.dev");
+  function isTemporaryStakeholderPreviewEnvironment(location) {
+    // TEMPORARY STAKEHOLDER PREVIEW — REMOVE WHEN MICROSOFT AUTHENTICATION IS CONFIGURED FOR THE PROCUREMENT DASHBOARD URL
+    const hostname = String(location?.hostname || "").trim().toLowerCase();
+    const pathname = String(location?.pathname || "").trim();
+
+    return hostname === "localhost"
+      || hostname === "127.0.0.1"
+      || hostname.endsWith(".app.github.dev")
+      || (hostname === APPROVED_PREVIEW_HOSTNAME && pathname.startsWith(APPROVED_PREVIEW_PATH_PREFIX));
   }
 
   function isoDateFromToday(dayOffset) {
@@ -212,7 +218,7 @@
     ];
   }
 
-  const previewEnabled = isDevelopmentHostname(window.location.hostname);
+  const previewEnabled = isTemporaryStakeholderPreviewEnvironment(window.location);
 
   window.DEV_PREVIEW = {
     enabled: previewEnabled,
