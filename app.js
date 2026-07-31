@@ -42,7 +42,7 @@ const OFFICIAL_WORK_UNIT_BY_KEY = new Map(
 
 const ALL_WORK_UNITS_OPTION = "ALL";
 const ALL_STATUSES_OPTION = "ALL_STATUSES";
-const ALL_TIME_OPTION = "ALL_TIME";
+const ALL_TIME_OPTION = "ALL_FISCAL_YEARS";
 const LOCAL_RECEIVED_SORT_NEWEST = "RECEIVED_NEWEST";
 const LOCAL_RECEIVED_SORT_OLDEST = "RECEIVED_OLDEST";
 const STATUS_FILTER_ALL_LABEL = "All Statuses";
@@ -122,6 +122,7 @@ const state = {
   selectedWorkUnit: ALL_WORK_UNITS_OPTION,
   selectedStatus: ALL_STATUSES_OPTION,
   availableStatuses: [...FALLBACK_STATUS_CHOICES],
+  availableFiscalYears: [],
   selectedTimePeriod: ALL_TIME_OPTION,
   customStartDate: "",
   customEndDate: "",
@@ -154,6 +155,7 @@ const state = {
 const elements = {
   authShell: document.getElementById("authShell"),
   dashboardShell: document.getElementById("dashboardShell"),
+  devPreviewBanner: document.getElementById("devPreviewBanner"),
   authStateHeading: document.getElementById("authStateHeading"),
   authPrimaryMessage: document.getElementById("authPrimaryMessage"),
   authSecondaryMessage: document.getElementById("authSecondaryMessage"),
@@ -175,6 +177,9 @@ const elements = {
   kpiScopeSummary: document.getElementById("kpiScopeSummary"),
   workUnitSummaryBody: document.getElementById("workUnitSummaryBody"),
   trendTableBody: document.getElementById("trendTableBody"),
+  divisionChartList: document.getElementById("divisionChartList"),
+  statusChartList: document.getElementById("statusChartList"),
+  liaisonChartList: document.getElementById("liaisonChartList"),
   receivedCompletedPanel: document.getElementById("receivedCompletedPanel"),
   upcomingDeadlinesPanel: document.getElementById("upcomingDeadlinesPanel"),
   commandAlertsPanel: document.getElementById("commandAlertsPanel"),
@@ -223,12 +228,64 @@ let exportMenuHomeNextSibling = null;
 
 initialize();
 
+function isDevelopmentPreviewEnabled() {
+  return Boolean(window.DEV_PREVIEW?.enabled);
+}
+
+function getDevelopmentPreviewRecords() {
+  if (typeof window.DEV_PREVIEW?.getSampleRecords !== "function") {
+    return [];
+  }
+  return window.DEV_PREVIEW.getSampleRecords();
+}
+
+function setDevelopmentPreviewBannerVisibility(visible) {
+  if (!elements.devPreviewBanner) {
+    return;
+  }
+
+  if (visible) {
+    elements.devPreviewBanner.textContent = String(
+      window.DEV_PREVIEW?.bannerText || "PREVIEW VERSION • SAMPLE PROCUREMENT DATA • SHAREPOINT INTEGRATION PENDING"
+    );
+    elements.devPreviewBanner.hidden = false;
+    return;
+  }
+
+  elements.devPreviewBanner.hidden = true;
+}
+
+function loadDevelopmentPreviewData() {
+  const previewRecords = getDevelopmentPreviewRecords();
+
+  state.diagnostics.authStatus = "Development preview";
+  state.diagnostics.signedInUser = "N/A";
+  state.diagnostics.siteResolved = false;
+  state.diagnostics.listResolved = false;
+  state.diagnostics.liveItemsLoaded = previewRecords.length;
+  state.diagnostics.dataSource = "Sample Data (Development Preview)";
+  state.diagnostics.lastUpdated = new Date();
+  renderDiagnostics();
+
+  setDashboardRecords(previewRecords);
+  showStatusMessage("Development preview using sample data. SharePoint is not connected.", "demo");
+  setDevelopmentPreviewBannerVisibility(true);
+  setAppView("dashboard");
+  setAuthControlsEnabled({ loginEnabled: false, refreshEnabled: true, signOutEnabled: false });
+}
+
+function startDevelopmentPreview() {
+  stopLiveRefreshSchedule();
+  loadDevelopmentPreviewData();
+}
+
 async function initialize() {
   hydrateInitialFiltersFromUrl();
   attachCoreEventListeners();
   initializeAnalyticsPanelSync();
   clearDashboardData({ preserveFilters: true, render: true });
   setAppView("login");
+  setDevelopmentPreviewBannerVisibility(false);
   setAuthControlsEnabled({ loginEnabled: false, refreshEnabled: false, signOutEnabled: false });
   renderDiagnostics();
 
@@ -477,6 +534,11 @@ async function initializeMsal() {
 }
 
 async function startApplication() {
+  if (isDevelopmentPreviewEnabled()) {
+    startDevelopmentPreview();
+    return;
+  }
+
   await initializeMsal();
 
   let redirectResult = null;
@@ -644,6 +706,23 @@ async function refreshLiveData(options = {}) {
     showBusyState = false
   } = options;
 
+  if (isDevelopmentPreviewEnabled()) {
+    if (showBusyState) {
+      elements.refreshNowButton.disabled = true;
+      elements.refreshNowButton.textContent = "Refreshing...";
+    }
+
+    try {
+      loadDevelopmentPreviewData();
+      return true;
+    } finally {
+      if (showBusyState) {
+        elements.refreshNowButton.disabled = false;
+        elements.refreshNowButton.textContent = "Refresh Now";
+      }
+    }
+  }
+
   if (dataLoadPromise) {
     return dataLoadPromise;
   }
@@ -781,7 +860,7 @@ async function handleLiveLoadFailure(error, options = {}) {
     state.diagnostics.authStatus = "Access denied";
     renderDiagnostics();
     setAppView("access-denied", {
-      primaryMessage: "You are signed in but do not have permission to access the DCI FOIA SharePoint list.",
+      primaryMessage: "You are signed in but do not have permission to access the procurement SharePoint list.",
       secondaryAction: hasAuthenticatedAccount ? { label: "Sign Out", action: "signout" } : null
     });
     setAuthControlsEnabled({ loginEnabled: false, refreshEnabled: false, signOutEnabled: hasAuthenticatedAccount });
@@ -805,7 +884,7 @@ async function handleLiveLoadFailure(error, options = {}) {
   if (graphStatus === 404) {
     setAppView("error", {
       heading: "SharePoint Resource Not Found",
-      primaryMessage: "The DCI FOIA SharePoint site or list could not be located.",
+      primaryMessage: "The procurement SharePoint site or list could not be located.",
       secondaryMessage: "Verify the configured site and list paths, then select Try Again.",
       primaryAction: { label: "Try Again", action: "retry" },
       secondaryAction: hasAuthenticatedAccount ? { label: "Sign Out", action: "signout" } : null,
@@ -948,7 +1027,7 @@ async function resolveSharePointSite(token) {
   } catch (error) {
     throw createStageError(
       "site",
-      "Signed in, but the ISP.DCI.Commanders SharePoint site could not be resolved.",
+      "Signed in, but the configured SharePoint site could not be resolved.",
       error
     );
   }
@@ -988,7 +1067,7 @@ async function resolveFoiaList(token, siteId) {
     const resolved = resolvedByUrl || resolvedByName;
 
     if (!resolved) {
-      throw new Error("Unable to locate FOIA list by URL or fallback display names.");
+      throw new Error("Unable to locate procurement list by URL or fallback display names.");
     }
 
     console.log("Resolved list:", {
@@ -1001,7 +1080,7 @@ async function resolveFoiaList(token, siteId) {
   } catch (error) {
     throw createStageError(
       "list",
-      "SharePoint site connected, but the DCI FOIA list could not be located.",
+      "SharePoint site connected, but the procurement list could not be located.",
       error
     );
   }
@@ -1052,10 +1131,10 @@ function createStageError(stage, message, cause) {
 
 function getLiveLoadFailureMessage(error) {
   if (error?.stage === "site") {
-    return "Signed in, but the ISP.DCI.Commanders SharePoint site could not be resolved.";
+    return "Signed in, but the configured SharePoint site could not be resolved.";
   }
   if (error?.stage === "list") {
-    return "SharePoint site connected, but the DCI FOIA list could not be located.";
+    return "SharePoint site connected, but the procurement list could not be located.";
   }
   return `Connection failed: ${extractErrorMessage(error)}`;
 }
@@ -1091,6 +1170,10 @@ function mapGraphItemToRecord(item, fieldMap) {
   const assignedTo = readMappedPerson(fields, fieldMap.assignedTo, item.id);
   const response = readMappedChoice(fields, fieldMap.response);
   const requester = readMappedText(fields, fieldMap.division) || response;
+  const procurementAmountRaw = readMappedValue(fields, fieldMap.amount);
+  const mrfAmountRaw = readMappedValue(fields, fieldMap.mrfAmount);
+  const requisitionNumber = readMappedText(fields, fieldMap.crimepadCase);
+  const emfNumber = readMappedText(fields, fieldMap.tracsCase);
 
   const normalizedRecord = {
     id: String(item.id || ""),
@@ -1107,9 +1190,22 @@ function mapGraphItemToRecord(item, fieldMap) {
     workUnit,
     assignedTo,
     subject,
-    crimepadCase: readMappedText(fields, fieldMap.crimepadCase),
-    tracsCase: readMappedText(fields, fieldMap.tracsCase),
+    crimepadCase: requisitionNumber,
+    tracsCase: emfNumber,
     otherCase: readMappedText(fields, fieldMap.otherCase),
+    email: readMappedText(fields, fieldMap.email),
+    fullName: readMappedText(fields, fieldMap.fullName),
+    fiscalYear: readMappedText(fields, fieldMap.fiscalYear),
+    deliveryAddress: readMappedText(fields, fieldMap.deliveryAddress),
+    procurementPurpose: readMappedText(fields, fieldMap.procurementPurpose),
+    requestTitle: subject,
+    description: readMappedText(fields, fieldMap.description),
+    additionalConsiderations: readMappedText(fields, fieldMap.additionalConsiderations),
+    requisitionNumber,
+    emfNumber,
+    overdue: readMappedValue(fields, fieldMap.overdue),
+    amount: parseCurrencyToNumber(procurementAmountRaw),
+    mrfAmount: parseCurrencyToNumber(mrfAmountRaw),
     // Modified reflects the last item edit timestamp, not necessarily when status changed.
     modifiedDate: readMappedDate(fields, fieldMap.modified),
     dueDate,
@@ -1137,11 +1233,26 @@ function mapGraphItemToRecord(item, fieldMap) {
     response: normalizedRecord.response,
     created_date: normalizedRecord.createdDate,
     date_stamped: normalizedRecord.dateStamped,
+    email: normalizedRecord.email,
+    fullName: normalizedRecord.fullName,
+    fiscalYear: normalizedRecord.fiscalYear,
+    deliveryAddress: normalizedRecord.deliveryAddress,
+    procurementPurpose: normalizedRecord.procurementPurpose,
+    requestTitle: normalizedRecord.requestTitle,
+    description: normalizedRecord.description,
+    additionalConsiderations: normalizedRecord.additionalConsiderations,
+    requisitionNumber: normalizedRecord.requisitionNumber,
+    emfNumber: normalizedRecord.emfNumber,
+    overdue: normalizedRecord.overdue,
+    amount: normalizedRecord.amount,
+    mrfAmount: normalizedRecord.mrfAmount,
     five_days_out: normalizedRecord.fiveDaysOut,
     ten_days_out: normalizedRecord.tenDaysOut,
     crimepad_case: normalizedRecord.crimepadCase,
     tracs_case: normalizedRecord.tracsCase,
-    other_case: normalizedRecord.otherCase
+    other_case: normalizedRecord.otherCase,
+    procurement_amount: normalizedRecord.amount,
+    mrf_amount: normalizedRecord.mrfAmount
   };
 }
 
@@ -1238,6 +1349,54 @@ function findInternalName(variants, internalNameByDisplayName, fallbackByInterna
   return "";
 }
 
+function getProcurementFieldMappings() {
+  return window.PROCUREMENT_FIELD_MAPPINGS?.fields || {};
+}
+
+function isPlaceholderInternalName(value) {
+  return /^TODO_/i.test(String(value || "").trim());
+}
+
+function findInternalNameFromMapping(fieldKey, internalNameByDisplayName, fallbackByInternalName) {
+  const mappingDefinition = getProcurementFieldMappings()[fieldKey];
+  if (!mappingDefinition) {
+    console.warn("Field mapping definition not found:", fieldKey);
+    return "";
+  }
+
+  const configuredInternalName = String(mappingDefinition.internalName || "").trim();
+  if (configuredInternalName && !isPlaceholderInternalName(configuredInternalName)) {
+    const byInternalName = fallbackByInternalName.get(normalizeColumnLabel(configuredInternalName));
+    if (byInternalName) {
+      return byInternalName;
+    }
+  }
+
+  const candidateNames = [
+    mappingDefinition.displayName,
+    ...(Array.isArray(mappingDefinition.aliases) ? mappingDefinition.aliases : [])
+  ].filter(Boolean);
+
+  for (const candidate of candidateNames) {
+    const normalized = normalizeColumnLabel(candidate);
+    if (!normalized) {
+      continue;
+    }
+
+    const byDisplayName = internalNameByDisplayName.get(normalized);
+    if (byDisplayName) {
+      return byDisplayName;
+    }
+
+    const byInternalName = fallbackByInternalName.get(normalized);
+    if (byInternalName) {
+      return byInternalName;
+    }
+  }
+
+  return "";
+}
+
 function buildSharePointFieldMap(columns) {
   const internalNameByDisplayName = new Map(
     columns
@@ -1252,42 +1411,38 @@ function buildSharePointFieldMap(columns) {
   );
 
   const fieldMap = {
-    title: "Title",
-    status: findInternalName(["STATUS", "Status"], internalNameByDisplayName, fallbackByInternalName),
-    division: findInternalName(["DIVISION", "Division"], internalNameByDisplayName, fallbackByInternalName),
-    foirType: findInternalName(["FOIR TYPE", "FOIR Type"], internalNameByDisplayName, fallbackByInternalName),
-    foiaType: findInternalName(["FOIA TYPE", "FOIR TYPE", "FOIA Type"], internalNameByDisplayName, fallbackByInternalName),
-    attachments: findInternalName(["Attachments"], internalNameByDisplayName, fallbackByInternalName),
-    dateStampedByLegal: findInternalName(
-      [
-        "DATE STAMPED",
-        "Date Stamped",
-        "Stamped by Legal",
-        "DATE STAMPED BY LEGAL",
-        "Date Stamped by Legal"
-      ],
-      internalNameByDisplayName,
-      fallbackByInternalName
-    ),
-    dateReceived: findInternalName(["DATE DCI RECEIVED", "Date DCI Received"], internalNameByDisplayName, fallbackByInternalName),
-    created: findInternalName(["Created"], internalNameByDisplayName, fallbackByInternalName) || "Created",
-    fiveDaysOut: findInternalName(["5 Days Out", "Five Days Out"], internalNameByDisplayName, fallbackByInternalName),
-    tenDaysOut: findInternalName(["10 Days Out", "Ten Days Out"], internalNameByDisplayName, fallbackByInternalName),
-    response: findInternalName(["RESPONSE", "Response"], internalNameByDisplayName, fallbackByInternalName),
-    workUnit: findInternalName(["DCI WORK UNIT", "DCI Work Unit"], internalNameByDisplayName, fallbackByInternalName),
-    assignedTo: findInternalName(["Assigned to", "Assigned To"], internalNameByDisplayName, fallbackByInternalName),
-    subjectName: findInternalName(["SUBJECT NAME", "Subject Name"], internalNameByDisplayName, fallbackByInternalName),
-    crimepadCase: findInternalName(["CRIMEPAD CASE #", "CRIMEPAD CASE"], internalNameByDisplayName, fallbackByInternalName),
-    tracsCase: findInternalName(["TRACS CASE #", "TRACS CASE"], internalNameByDisplayName, fallbackByInternalName),
-    otherCase: findInternalName(["OTHER CASE #", "OTHER CASE"], internalNameByDisplayName, fallbackByInternalName),
-    modified: findInternalName(["Modified"], internalNameByDisplayName, fallbackByInternalName) || "Modified",
-    dueDate: findInternalName(["DUE DATE", "DATE DUE", "DueDate", "due_date"], internalNameByDisplayName, fallbackByInternalName),
-    closedDate: findInternalName(
-      ["CLOSED DATE", "DATE CLOSED", "Closed Date", "DCI COMPLETED DATE", "Date DCI Completed"],
-      internalNameByDisplayName,
-      fallbackByInternalName
-    ),
-    notes: findInternalName(["NOTES", "Notes", "COMMENTS", "Comments"], internalNameByDisplayName, fallbackByInternalName)
+    title: findInternalNameFromMapping("title", internalNameByDisplayName, fallbackByInternalName) || "Title",
+    status: findInternalNameFromMapping("status", internalNameByDisplayName, fallbackByInternalName),
+    division: findInternalNameFromMapping("division", internalNameByDisplayName, fallbackByInternalName),
+    foirType: findInternalNameFromMapping("legacyFoirType", internalNameByDisplayName, fallbackByInternalName),
+    foiaType: findInternalNameFromMapping("legacyFoiaType", internalNameByDisplayName, fallbackByInternalName),
+    attachments: findInternalNameFromMapping("generalAttachments", internalNameByDisplayName, fallbackByInternalName),
+    dateStampedByLegal: findInternalNameFromMapping("dateStampedByLegal", internalNameByDisplayName, fallbackByInternalName),
+    dateReceived: findInternalNameFromMapping("submissionDate", internalNameByDisplayName, fallbackByInternalName),
+    created: findInternalNameFromMapping("createdDate", internalNameByDisplayName, fallbackByInternalName) || "Created",
+    fiveDaysOut: findInternalNameFromMapping("fiveDaysOut", internalNameByDisplayName, fallbackByInternalName),
+    tenDaysOut: findInternalNameFromMapping("tenDaysOut", internalNameByDisplayName, fallbackByInternalName),
+    response: findInternalNameFromMapping("response", internalNameByDisplayName, fallbackByInternalName),
+    workUnit: findInternalNameFromMapping("workUnit", internalNameByDisplayName, fallbackByInternalName),
+    assignedTo: findInternalNameFromMapping("assignedLiaison", internalNameByDisplayName, fallbackByInternalName),
+    subjectName: findInternalNameFromMapping("requestTitle", internalNameByDisplayName, fallbackByInternalName),
+    crimepadCase: findInternalNameFromMapping("requisitionNumber", internalNameByDisplayName, fallbackByInternalName),
+    tracsCase: findInternalNameFromMapping("emfNumber", internalNameByDisplayName, fallbackByInternalName),
+    otherCase: findInternalNameFromMapping("legacyOtherCase", internalNameByDisplayName, fallbackByInternalName),
+    modified: findInternalNameFromMapping("modifiedDate", internalNameByDisplayName, fallbackByInternalName) || "Modified",
+    dueDate: findInternalNameFromMapping("needByDate", internalNameByDisplayName, fallbackByInternalName),
+    closedDate: findInternalNameFromMapping("closedDate", internalNameByDisplayName, fallbackByInternalName),
+    notes: findInternalNameFromMapping("notesComments", internalNameByDisplayName, fallbackByInternalName),
+    amount: findInternalNameFromMapping("amount", internalNameByDisplayName, fallbackByInternalName),
+    mrfAmount: findInternalNameFromMapping("mrfAmount", internalNameByDisplayName, fallbackByInternalName),
+    email: findInternalNameFromMapping("email", internalNameByDisplayName, fallbackByInternalName),
+    fullName: findInternalNameFromMapping("fullName", internalNameByDisplayName, fallbackByInternalName),
+    fiscalYear: findInternalNameFromMapping("fiscalYear", internalNameByDisplayName, fallbackByInternalName),
+    deliveryAddress: findInternalNameFromMapping("deliveryAddress", internalNameByDisplayName, fallbackByInternalName),
+    procurementPurpose: findInternalNameFromMapping("procurementPurpose", internalNameByDisplayName, fallbackByInternalName),
+    description: findInternalNameFromMapping("description", internalNameByDisplayName, fallbackByInternalName),
+    additionalConsiderations: findInternalNameFromMapping("additionalConsiderations", internalNameByDisplayName, fallbackByInternalName),
+    overdue: findInternalNameFromMapping("overdue", internalNameByDisplayName, fallbackByInternalName)
   };
 
   const configuredClosedDateInternalName = String(window.GRAPH_CONFIG?.closedDateInternalName || "").trim();
@@ -1351,12 +1506,11 @@ function buildSharePointFieldMap(columns) {
 }
 
 function logOperationalCloseDateColumnAudit(columns, fieldMap) {
+  const closedDateMapping = getProcurementFieldMappings().closedDate || {};
   const candidateNames = [
-    "Date Closed",
-    "DATE CLOSED",
-    "DCI Completed Date",
-    "Date DCI Completed"
-  ];
+    closedDateMapping.displayName,
+    ...(Array.isArray(closedDateMapping.aliases) ? closedDateMapping.aliases : [])
+  ].filter(Boolean);
 
   const normalizedCandidates = new Set(candidateNames.map((name) => normalizeColumnLabel(name)));
   const matchingColumns = columns.filter((column) => {
@@ -1758,7 +1912,7 @@ function setAppView(view, overrides = {}) {
     login: baseConfig,
     loading: {
       ...baseConfig,
-      heading: "Loading Live FOIA Data...",
+      heading: "Loading Live Procurement Data...",
       primaryMessage: "",
       secondaryMessage: "Authenticating your session and retrieving the required SharePoint records.",
       primaryAction: null,
@@ -1777,7 +1931,7 @@ function setAppView(view, overrides = {}) {
     "access-denied": {
       ...baseConfig,
       heading: "Access Denied",
-      primaryMessage: "Your Illinois.gov Microsoft account is authenticated, but you do not have permission to access the DCI FOIA SharePoint list.",
+      primaryMessage: "Your Illinois.gov Microsoft account is authenticated, but you do not have permission to access the procurement SharePoint list.",
       secondaryMessage: "If you believe you should have access, contact the system administrator.",
       primaryAction: { label: "Sign Out", action: "signout" },
       secondaryAction: null,
@@ -1902,6 +2056,7 @@ function clearDashboardData(options = {}) {
   state.tableAvailableWorkUnits = [];
   state.tableAvailableStatuses = [];
   state.availableStatuses = [...FALLBACK_STATUS_CHOICES];
+  state.availableFiscalYears = [];
 
   if (!preserveFilters) {
     resetFiltersToDefault();
@@ -1911,6 +2066,7 @@ function clearDashboardData(options = {}) {
 
   populateWorkUnitFilter();
   populateStatusFilter();
+  populateFiscalYearFilter();
   elements.workUnitFilter.value = state.selectedWorkUnit;
   elements.statusFilter.value = state.selectedStatus;
   elements.timePeriodFilter.value = state.selectedTimePeriod;
@@ -1942,6 +2098,11 @@ function isAccessDeniedError(error) {
 }
 
 async function handleSignOutClick() {
+  if (isDevelopmentPreviewEnabled()) {
+    setAuthControlsEnabled({ loginEnabled: false, refreshEnabled: true, signOutEnabled: false });
+    return;
+  }
+
   stopLiveRefreshSchedule();
   setAuthControlsEnabled({ loginEnabled: false, refreshEnabled: false, signOutEnabled: false });
   clearDashboardData({ preserveFilters: false, render: true });
@@ -2036,12 +2197,13 @@ function renderDiagnostics() {
 }
 
 function setTableMessage(message) {
-  elements.foiaTableBody.innerHTML = `<tr><td colspan="9">${escapeHtml(message)}</td></tr>`;
+  elements.foiaTableBody.innerHTML = `<tr><td colspan="8">${escapeHtml(message)}</td></tr>`;
 }
 
 function setDashboardRecords(rawRecords) {
   const previousWorkUnit = state.selectedWorkUnit;
   const previousStatus = state.selectedStatus;
+  const previousFiscalYear = state.selectedTimePeriod;
   const previousSelectedId = state.selectedId;
 
   state.records = rawRecords.map((record) => normalizeRecord(record));
@@ -2049,7 +2211,8 @@ function setDashboardRecords(rawRecords) {
   logWorkUnitValidationSummary(state.records, state.availableWorkUnits.length);
   logDueDateValidationSummary(state.records);
   logOperationalClosureValidationSummary(state.records);
-  state.availableStatuses = buildAvailableStatuses(state.records, state.availableStatuses);
+  state.availableStatuses = buildPresentStatuses(state.records);
+  state.availableFiscalYears = buildPresentFiscalYears(state.records);
 
   if (previousWorkUnit === ALL_WORK_UNITS_OPTION || state.availableWorkUnits.includes(previousWorkUnit)) {
     state.selectedWorkUnit = previousWorkUnit;
@@ -2063,9 +2226,16 @@ function setDashboardRecords(rawRecords) {
     state.selectedStatus = ALL_STATUSES_OPTION;
   }
 
+  if (previousFiscalYear === ALL_TIME_OPTION || state.availableFiscalYears.includes(previousFiscalYear)) {
+    state.selectedTimePeriod = previousFiscalYear;
+  } else {
+    state.selectedTimePeriod = ALL_TIME_OPTION;
+  }
+
   state.selectedId = previousSelectedId;
   populateWorkUnitFilter();
   populateStatusFilter();
+  populateFiscalYearFilter();
   elements.workUnitFilter.value = state.selectedWorkUnit;
   elements.statusFilter.value = state.selectedStatus;
   elements.timePeriodFilter.value = state.selectedTimePeriod;
@@ -2180,6 +2350,61 @@ function buildPresentStatuses(records) {
   return [...orderedKnown, ...extras];
 }
 
+function normalizeFiscalYearValue(value) {
+  const normalized = String(value || "").trim().toUpperCase();
+  if (!normalized) {
+    return "";
+  }
+
+  const fyMatch = normalized.match(/^FY\s*[- ]?(\d{2}|\d{4})$/);
+  if (fyMatch) {
+    const numeric = fyMatch[1];
+    const shortYear = numeric.length === 4 ? numeric.slice(-2) : numeric.padStart(2, "0");
+    return `FY${shortYear}`;
+  }
+
+  const yearMatch = normalized.match(/^(\d{4})$/);
+  if (yearMatch) {
+    return `FY${yearMatch[1].slice(-2)}`;
+  }
+
+  return "";
+}
+
+function fiscalYearSortScore(fiscalYear) {
+  const match = String(fiscalYear || "").trim().toUpperCase().match(/^FY(\d{2})$/);
+  if (!match) {
+    return -1;
+  }
+  return Number(match[1]);
+}
+
+function buildPresentFiscalYears(records) {
+  const fiscalYears = Array.from(new Set(
+    records
+      .map((record) => normalizeFiscalYearValue(record.fiscalYear))
+      .filter(Boolean)
+  ));
+
+  return fiscalYears.sort((a, b) => fiscalYearSortScore(b) - fiscalYearSortScore(a));
+}
+
+function buildPresentDivisions(records) {
+  return Array.from(new Set(
+    records
+      .map((record) => String(record.requester || "").trim())
+      .filter(Boolean)
+  )).sort((a, b) => a.localeCompare(b));
+}
+
+function buildPresentLiaisons(records) {
+  return Array.from(new Set(
+    records
+      .map((record) => String(record.assigned_to || "").trim())
+      .filter(Boolean)
+  )).sort((a, b) => a.localeCompare(b));
+}
+
 function resolveStatusOptionValue(value, availableStatuses) {
   if (value === ALL_STATUSES_OPTION) {
     return ALL_STATUSES_OPTION;
@@ -2190,7 +2415,7 @@ function resolveStatusOptionValue(value, availableStatuses) {
 
 function populateWorkUnitFilter() {
   elements.workUnitFilter.innerHTML = [
-    `<option value="${ALL_WORK_UNITS_OPTION}">All DCI Work Units</option>`,
+    `<option value="${ALL_WORK_UNITS_OPTION}">All Requesting Work Units</option>`,
     ...state.availableWorkUnits.map((workUnit) => `<option value="${escapeHtml(workUnit)}">${escapeHtml(workUnit)}</option>`)
   ].join("");
 }
@@ -2202,9 +2427,24 @@ function populateStatusFilter() {
   ].join("");
 }
 
+function populateFiscalYearFilter() {
+  elements.timePeriodFilter.innerHTML = [
+    `<option value="${ALL_TIME_OPTION}">All Fiscal Years</option>`,
+    ...state.availableFiscalYears.map((fiscalYear) => `<option value="${escapeHtml(fiscalYear)}">${escapeHtml(fiscalYear)}</option>`)
+  ].join("");
+}
+
+function recordMatchesFiscalYear(record, selectedFiscalYear) {
+  if (!selectedFiscalYear || selectedFiscalYear === ALL_TIME_OPTION) {
+    return true;
+  }
+
+  return normalizeFiscalYearValue(record.fiscalYear) === selectedFiscalYear;
+}
+
 function populateTableLocalFilters(records) {
-  state.tableAvailableWorkUnits = buildAvailableWorkUnits(records);
-  state.tableAvailableStatuses = buildPresentStatuses(records);
+  state.tableAvailableWorkUnits = buildPresentDivisions(records);
+  state.tableAvailableStatuses = buildPresentLiaisons(records);
 
   if (
     state.tableSelectedWorkUnit !== ALL_WORK_UNITS_OPTION
@@ -2221,14 +2461,14 @@ function populateTableLocalFilters(records) {
   }
 
   elements.tableWorkUnitFilter.innerHTML = [
-    `<option value="${ALL_WORK_UNITS_OPTION}">All Work Units</option>`,
+    `<option value="${ALL_WORK_UNITS_OPTION}">All Requesting Divisions</option>`,
     ...state.tableAvailableWorkUnits.map(
       (workUnit) => `<option value="${escapeHtml(workUnit)}">${escapeHtml(workUnit)}</option>`
     )
   ].join("");
 
   elements.tableStatusFilter.innerHTML = [
-    `<option value="${ALL_STATUSES_OPTION}">${STATUS_FILTER_ALL_LABEL}</option>`,
+    `<option value="${ALL_STATUSES_OPTION}">All Liaisons</option>`,
     ...state.tableAvailableStatuses.map((status) => `<option value="${escapeHtml(status)}">${escapeHtml(status)}</option>`)
   ].join("");
 
@@ -2276,8 +2516,6 @@ function sortRecordsByReceivedDate(records, direction) {
 
 function applyFilters() {
   const normalizedQuery = state.searchQuery.trim().toLowerCase();
-
-  const periodRange = getTimePeriodRange(state.selectedTimePeriod);
   const customRange = getCustomDateRange(state.customStartDate, state.customEndDate);
 
   state.baseFilteredRecords = state.records.filter((record) => {
@@ -2289,7 +2527,7 @@ function applyFilters() {
       return false;
     }
 
-    if (!recordMatchesDateRange(record, periodRange.start, periodRange.end)) {
+    if (!recordMatchesFiscalYear(record, state.selectedTimePeriod)) {
       return false;
     }
 
@@ -2310,7 +2548,9 @@ function applyFilters() {
     const searchable = [
       record.request_id,
       record.subject,
+      record.requester,
       record.dci_work_unit,
+      record.assigned_to,
       record.status
     ].join(" ").toLowerCase();
 
@@ -2322,14 +2562,14 @@ function applyFilters() {
   const locallyFilteredRecords = searchedRecords.filter((record) => {
     if (
       state.tableSelectedWorkUnit !== ALL_WORK_UNITS_OPTION
-      && !recordHasWorkUnit(record, state.tableSelectedWorkUnit)
+      && String(record.requester || "").trim() !== state.tableSelectedWorkUnit
     ) {
       return false;
     }
 
     if (
       state.tableSelectedStatus !== ALL_STATUSES_OPTION
-      && !statusEquals(record.status, state.tableSelectedStatus)
+      && String(record.assigned_to || "").trim() !== state.tableSelectedStatus
     ) {
       return false;
     }
@@ -2350,10 +2590,8 @@ function applyFilters() {
 
 function renderAll() {
   renderKpis();
-  renderWorkUnitSummary();
+  renderDistributionCharts();
   renderTrendPanel();
-  renderUpcomingDeadlines();
-  renderCommandAlerts();
   renderRequestTable();
   renderDetailPanel();
   requestSyncAnalyticsPanelHeights();
@@ -2361,27 +2599,150 @@ function renderAll() {
 
 function renderKpis() {
   const snapshot = getKpiSnapshot();
+  const totalDollarAmount = calculateTotalDollarAmount(state.scopedRecords);
+  const statusCounts = snapshot.statusCountMap;
 
-  elements.kpiStatusNew.textContent = String(snapshot.statusCounts[0]);
-  elements.kpiStatusInProgress.textContent = String(snapshot.statusCounts[1]);
-  elements.kpiStatusPendingRedactions.textContent = String(snapshot.pendingRedactionsCount);
-  elements.kpiAvgDaysToReceive.textContent = String(snapshot.avgDaysToReceive.averageDays);
+  elements.kpiStatusNew.textContent = String(snapshot.recordsInOpenStagesCount);
+  elements.kpiStatusInProgress.textContent = String(statusCounts.get("pending liaison review") || 0);
+  elements.kpiStatusPendingRedactions.textContent = String(statusCounts.get("submitted") || 0);
+  elements.kpiDue10.textContent = String(statusCounts.get("awaiting information") || 0);
   elements.kpiStatusCompleted.textContent = String(snapshot.operationallyClosedCount);
-  elements.kpiDue10.textContent = String(snapshot.due10Count);
-  elements.kpiDue5.textContent = String(snapshot.due5Count);
-  elements.kpiDueToday.textContent = String(snapshot.dueTodayCount);
   elements.kpiOverdue.textContent = String(snapshot.overdueCount);
+  elements.kpiDue5.textContent = formatCompactCurrencyForKpi(totalDollarAmount);
+  elements.kpiDue5.title = formatCurrency(totalDollarAmount);
+  elements.kpiDue5.setAttribute("aria-label", `Total Dollar Amount ${formatCurrency(totalDollarAmount)}`);
   elements.kpiAvgDaysInProgress.textContent = String(snapshot.avgDaysInProgress);
-  elements.kpiReceivedThisMonth.textContent = String(snapshot.receivedThisMonth);
-  elements.kpiCompletedThisMonth.textContent = String(snapshot.completedThisMonth);
 
   logClosedThisMonthDiagnostics(snapshot.closedThisMonthScopeRecords, snapshot.completedThisMonth);
   logAverageDaysToReceiveSummary(snapshot.avgDaysToReceive);
   elements.kpiScopeSummary.textContent = buildFilterSummaryText();
 }
 
+function renderDistributionCharts() {
+  renderMiniChart(
+    elements.divisionChartList,
+    buildTopCounts(state.scopedRecords, (record) => record.requester || "Unspecified Division"),
+    "No division data available for current filters."
+  );
+
+  renderMiniChart(
+    elements.statusChartList,
+    buildTopCounts(state.scopedRecords, (record) => record.status || "Unknown"),
+    "No status data available for current filters."
+  );
+
+  renderMiniChart(
+    elements.liaisonChartList,
+    buildTopCounts(state.scopedRecords, (record) => record.assigned_to || "Unassigned Liaison"),
+    "No liaison data available for current filters."
+  );
+}
+
+function buildTopCounts(records, labelSelector) {
+  const counts = new Map();
+  records.forEach((record) => {
+    const label = String(labelSelector(record) || "").trim();
+    if (!label) {
+      return;
+    }
+    counts.set(label, (counts.get(label) || 0) + 1);
+  });
+
+  return Array.from(counts.entries())
+    .map(([label, value]) => ({ label, value }))
+    .sort((a, b) => b.value - a.value || a.label.localeCompare(b.label))
+    .slice(0, 8);
+}
+
+function renderMiniChart(targetElement, rows, emptyMessage) {
+  if (!targetElement) {
+    return;
+  }
+
+  if (!rows.length) {
+    targetElement.innerHTML = `<li class="placeholder">${escapeHtml(emptyMessage)}</li>`;
+    return;
+  }
+
+  const maxValue = Math.max(...rows.map((row) => row.value), 1);
+  targetElement.innerHTML = rows.map((row) => {
+    const width = Math.max(6, Math.round((row.value / maxValue) * 100));
+    return `
+      <li class="mini-chart-item">
+        <div class="mini-chart-label">${escapeHtml(row.label)}</div>
+        <div class="mini-chart-track">
+          <span class="mini-chart-bar" style="width:${width}%"></span>
+        </div>
+        <div class="mini-chart-value">${row.value}</div>
+      </li>
+    `;
+  }).join("");
+}
+
+function parseCurrencyToNumber(value) {
+  if (typeof value === "number" && Number.isFinite(value)) {
+    return value;
+  }
+
+  const numericValue = Number(String(value || "").replace(/[^0-9.-]/g, ""));
+  return Number.isFinite(numericValue) ? numericValue : 0;
+}
+
+function calculateTotalDollarAmount(records) {
+  return records.reduce((sum, record) => sum + parseCurrencyToNumber(record.procurement_amount), 0);
+}
+
+function formatCurrency(value) {
+  return Number(value || 0).toLocaleString("en-US", {
+    style: "currency",
+    currency: "USD",
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2
+  });
+}
+
+function formatCurrencyWhole(value) {
+  return Number(value || 0).toLocaleString("en-US", {
+    style: "currency",
+    currency: "USD",
+    minimumFractionDigits: 0,
+    maximumFractionDigits: 0
+  });
+}
+
+function formatCompactCurrencyForKpi(value) {
+  const numeric = Number(value || 0);
+  if (!Number.isFinite(numeric)) {
+    return "$0";
+  }
+
+  const absolute = Math.abs(numeric);
+  if (absolute >= 1000000000) {
+    const billions = numeric / 1000000000;
+    const rounded = Math.abs(billions) >= 100 ? billions.toFixed(0) : billions.toFixed(1);
+    return `$${rounded.replace(/\.0$/, "")}B`;
+  }
+
+  if (absolute >= 1000000) {
+    const millions = numeric / 1000000;
+    const rounded = Math.abs(millions) >= 100 ? millions.toFixed(0) : millions.toFixed(1);
+    return `$${rounded.replace(/\.0$/, "")}M`;
+  }
+
+  return formatCurrencyWhole(numeric);
+}
+
 function getKpiSnapshot(records = state.scopedRecords) {
   const statusCounts = KPI_STATUS_ORDER.map((statusLabel) => countByStatus(records, statusLabel));
+  const statusCountMap = new Map();
+  records.forEach((record) => {
+    const key = normalizeStatus(record.status);
+    if (!key) {
+      return;
+    }
+    statusCountMap.set(key, (statusCountMap.get(key) || 0) + 1);
+  });
+  const recordsInOpenStagesCount = records.filter((record) => !isOperationallyClosed(record)).length;
   const operationallyClosedCount = records.filter((record) => isOperationallyClosed(record)).length;
   const pendingRedactionsCount = countPendingRedactions(records);
   const dueTodayCount = records.filter((record) => isDueToday(record)).length;
@@ -2398,6 +2759,8 @@ function getKpiSnapshot(records = state.scopedRecords) {
 
   return {
     statusCounts,
+    statusCountMap,
+    recordsInOpenStagesCount,
     operationallyClosedCount,
     pendingRedactionsCount,
     dueTodayCount,
@@ -2500,7 +2863,7 @@ function renderWorkUnitSummary() {
   });
 
   if (!rows.length) {
-    elements.workUnitSummaryBody.innerHTML = "<tr><td colspan=\"14\">No DCI work unit workload data available.</td></tr>";
+    elements.workUnitSummaryBody.innerHTML = "<tr><td colspan=\"14\">No work unit workload data available.</td></tr>";
     return;
   }
 
@@ -2647,7 +3010,7 @@ function renderUpcomingDeadlines() {
 
 function renderRequestTable() {
   if (!state.filteredRecords.length) {
-    elements.foiaTableBody.innerHTML = "<tr><td colspan=\"8\">No FOIA records match your search.</td></tr>";
+    elements.foiaTableBody.innerHTML = "<tr><td colspan=\"8\">No procurement records match your search.</td></tr>";
     return;
   }
 
@@ -2656,23 +3019,16 @@ function renderRequestTable() {
     const selectedClass = recordId === state.selectedId ? "selected" : "";
     const statusClass = `status-${statusClassSuffix(record.status)}`;
     const operationallyClosed = isOperationallyClosed(record);
-    const daysOpen = daysInProgress(record);
-    const daysToMilestone = daysToOperationalMilestone(record);
-    const dueDelta = daysUntil(record.due_date);
-    const timingText = operationallyClosed
-      ? formatNumericMetric(daysToMilestone)
-      : `${formatNumericMetric(daysOpen)}${hasValidDueDate(record) ? ` (${formatDueInShort(record, dueDelta)})` : ""}`;
-
     return `
       <tr data-record-id="${escapeHtml(recordId)}" class="${selectedClass}" tabindex="0">
-        <td>${escapeHtml(record.request_id)}</td>
         <td>${escapeHtml(record.subject)}</td>
+        <td>${escapeHtml(record.requester || "")}</td>
         <td>${escapeHtml(record.dci_work_unit)}</td>
-        <td><span class="status-chip ${statusClass}">${escapeHtml(record.status)}</span></td>
+        <td>${escapeHtml(record.assigned_to || "")}</td>
         <td>${record.received_date ? formatDate(record.received_date) : ""}</td>
         <td>${operationallyClosed ? "" : (record.due_date ? formatDate(record.due_date) : "")}</td>
-        <td>${operationallyClosed && record.closed_date ? formatDate(record.closed_date) : ""}</td>
-        <td>${timingText}</td>
+        <td><span class="status-chip ${statusClass}">${escapeHtml(record.status)}</span></td>
+        <td>${formatCurrency(record.procurement_amount)}</td>
       </tr>
     `;
   }).join("");
@@ -2698,7 +3054,7 @@ function renderDetailPanel() {
   const selected = state.filteredRecords.find((record) => getRecordIdentity(record) === state.selectedId);
 
   if (!selected) {
-    elements.detailContent.innerHTML = "<p class=\"placeholder\">Select a FOIA request to view detailed information.</p>";
+    elements.detailContent.innerHTML = "<p class=\"placeholder\">Select a procurement request to view detailed information.</p>";
     return;
   }
 
@@ -2709,21 +3065,67 @@ function renderDetailPanel() {
   const dueInDays = daysUntil(selected.due_date);
   const milestoneDays = daysToOperationalMilestone(selected);
   const details = [
-    ["FOIA Number", selected.request_id],
-    ["Subject", selected.subject],
-    ["DCI Work Unit", selected.dci_work_unit],
+    ["Procurement Number", selected.request_id],
+    ["Request Title", selected.subject],
+    ["Division", selected.requester || "N/A"],
+    ["Work Unit", selected.dci_work_unit],
+    ["Assigned Liaison", selected.assigned_to || "N/A"],
     ["Exact Status", selected.status]
   ];
 
   if (selected.received_date) {
-    details.push(["Date DCI Received", formatDate(selected.received_date)]);
+    details.push(["Submission Date", formatDate(selected.received_date)]);
   }
 
   if (!operationallyClosed && selected.due_date) {
-    details.push(["Due Date", `${formatDate(selected.due_date)} (${formatDueIn(selected, dueInDays)})`]);
+    details.push(["Need By Date", `${formatDate(selected.due_date)} (${formatDueIn(selected, dueInDays)})`]);
   } else if (pendingWithLegal && selected.due_date) {
-    details.push(["Due Date", formatDate(selected.due_date)]);
+    details.push(["Need By Date", formatDate(selected.due_date)]);
   }
+    if (selected.procurement_amount) {
+      details.push(["Amount", formatCurrency(selected.procurement_amount)]);
+    }
+
+    if (selected.mrfAmount) {
+      details.push(["MRF Amount", formatCurrency(selected.mrfAmount)]);
+    }
+
+    if (selected.fiscalYear) {
+      details.push(["Fiscal Year", selected.fiscalYear]);
+    }
+
+    if (selected.email) {
+      details.push(["Requestor Email", selected.email]);
+    }
+
+    if (selected.fullName) {
+      details.push(["Requestor Name", selected.fullName]);
+    }
+
+    if (selected.deliveryAddress) {
+      details.push(["Delivery Address", selected.deliveryAddress]);
+    }
+
+    if (selected.procurementPurpose) {
+      details.push(["Procurement Purpose", selected.procurementPurpose]);
+    }
+
+    if (selected.description) {
+      details.push(["Description", selected.description]);
+    }
+
+    if (selected.additionalConsiderations) {
+      details.push(["Additional Considerations", selected.additionalConsiderations]);
+    }
+
+    if (selected.requisitionNumber) {
+      details.push(["Requisition Number", selected.requisitionNumber]);
+    }
+
+    if (selected.emfNumber) {
+      details.push(["EMF Number", selected.emfNumber]);
+    }
+
   if (operationallyClosed && selected.closed_date) {
     details.push(["Date Closed", formatDate(selected.closed_date)]);
   }
@@ -2769,23 +3171,55 @@ function renderDetailPanel() {
 }
 
 function normalizeRecord(record) {
-  const workUnits = getWorkUnits(record);
+  const requestTitle = String(record.requestTitle || record.title || record.subject || "").trim();
+  const division = String(record.division || record.requester || "").trim();
+  const liaison = String(record.assignedLiaison || record.assigned_to || "").trim();
+  const requisitionNumber = String(record.requisitionNumber || record.request_id || "").trim();
+  const workUnitSource = record.workUnit || record.dci_work_unit || record.work_unit || record.workUnits;
+  const workUnits = getWorkUnits(workUnitSource || record);
   const workUnit = getWorkUnitDisplay(workUnits);
   const dateClosed = parseDate(record.dateClosed || record.closed_date);
+  const parsedSubmissionDate = parseDate(record.submissionDate || record.received_date);
+  const parsedNeedByDate = parseDate(record.needByDate || record.due_date);
+  const normalizedAmount = parseCurrencyToNumber(record.amount ?? record.procurement_amount);
+  const normalizedMrfAmount = parseCurrencyToNumber(record.mrfAmount ?? record.mrf_amount);
+  const normalizedFiscalYear = normalizeFiscalYearValue(record.fiscalYear);
 
   return {
     ...record,
     id: String(record.id || record.item_id || "").trim(),
-    request_id: String(record.request_id || "").trim() || "Not Assigned",
+    request_id: requisitionNumber || requestTitle || "Not Assigned",
     workUnits,
     workUnit,
     dci_work_unit: workUnit,
     status: normalizeDisplayStatus(record.status),
-    received_date: parseDate(record.received_date),
+    requester: division || record.requester || "",
+    subject: requestTitle || record.subject || "Not Assigned",
+    assigned_to: liaison || record.assigned_to || "",
+    received_date: parsedSubmissionDate,
     date_stamped: parseDate(record.date_stamped),
     created_date: parseDate(record.created_date),
-    due_date: parseDate(record.due_date),
+    due_date: parsedNeedByDate,
     last_update: parseDate(record.last_update),
+    submissionDate: parsedSubmissionDate,
+    needByDate: parsedNeedByDate,
+    division: division || record.requester || "",
+    assignedLiaison: liaison || record.assigned_to || "",
+    requestTitle: requestTitle || record.subject || "",
+    fiscalYear: normalizedFiscalYear,
+    email: String(record.email || "").trim(),
+    fullName: String(record.fullName || "").trim(),
+    deliveryAddress: String(record.deliveryAddress || "").trim(),
+    procurementPurpose: String(record.procurementPurpose || "").trim(),
+    description: String(record.description || "").trim(),
+    additionalConsiderations: String(record.additionalConsiderations || "").trim(),
+    requisitionNumber,
+    emfNumber: String(record.emfNumber || "").trim(),
+    overdue: Boolean(record.overdue),
+    amount: normalizedAmount,
+    mrf_amount: normalizedMrfAmount,
+    mrfAmount: normalizedMrfAmount,
+    procurement_amount: normalizedAmount,
     dateClosed,
     closed_date: dateClosed
   };
@@ -2815,20 +3249,8 @@ function logFoiaNumberValidationSummary(items, records) {
 
 function normalizeDisplayStatus(status) {
   const value = String(status || "").trim();
-  const normalized = normalizeStatus(value);
   if (!value) {
     return "Unknown";
-  }
-
-  // Keep live SharePoint labels exact; map legacy demo labels into canonical STATUS choices.
-  if (normalized === "closed" || normalized === "complete" || normalized === "completed") {
-    return COMPLETED_STATUS;
-  }
-  if (normalized === "in review") {
-    return PENDING_WITH_LEGAL_STATUS;
-  }
-  if (normalized === "open" || normalized === "pending" || normalized === "active") {
-    return "2. IN PROGRESS";
   }
   return value;
 }
@@ -2859,12 +3281,14 @@ function startOfToday() {
 
 function isDciCompleted(record) {
   const status = typeof record === "object" && record !== null ? record.status : record;
-  return normalizeStatus(status) === "dci completed";
+  const normalized = normalizeStatus(status);
+  return normalized === "dci completed" || normalized === "complete" || normalized === "completed";
 }
 
 function isPendingWithLegal(record) {
   const status = typeof record === "object" && record !== null ? record.status : record;
-  return normalizeStatus(status) === "pending with legal";
+  const normalized = normalizeStatus(status);
+  return normalized === "pending with legal" || normalized === "pending liaison review";
 }
 
 function isRedactionsCompleted(record) {
@@ -2880,6 +3304,8 @@ function isOperationallyClosed(record) {
     status === "pending with legal"
     || status === "dci completed"
     || status === "redactions completed"
+    || status === "complete"
+    || status === "completed"
   );
 }
 
@@ -2916,6 +3342,9 @@ function isDueInTenDays(record) {
 }
 
 function isOverdue(record) {
+  if (record?.overdue === true) {
+    return true;
+  }
   const dueDate = parseDate(record?.dueDate || record?.due_date);
   return Boolean(dueDate) && dueDate < startOfToday() && !isOperationallyClosed(record);
 }
@@ -3081,7 +3510,6 @@ function daysInProgress(record) {
 }
 
 function getCurrentMonthMetricScopeRecords() {
-  const periodRange = getTimePeriodRange(state.selectedTimePeriod);
   const customRange = getCustomDateRange(state.customStartDate, state.customEndDate);
 
   return state.records.filter((record) => {
@@ -3091,7 +3519,7 @@ function getCurrentMonthMetricScopeRecords() {
     if (state.selectedStatus !== ALL_STATUSES_OPTION && !statusEquals(record.status, state.selectedStatus)) {
       return false;
     }
-    if (!recordMatchesDateRange(record, periodRange.start, periodRange.end)) {
+    if (!recordMatchesFiscalYear(record, state.selectedTimePeriod)) {
       return false;
     }
     if (!recordMatchesDateRange(record, customRange.start, customRange.end)) {
@@ -3165,24 +3593,15 @@ function logClosedThisMonthDiagnostics(records, closedThisMonthValue) {
 }
 
 function getTimePeriodLabel(value) {
-  if (value === "THIS_MONTH") {
-    return "the current calendar month";
+  if (!value || value === ALL_TIME_OPTION) {
+    return "all fiscal years";
   }
-  if (value === "LAST_30_DAYS") {
-    return "the last 30 days";
-  }
-  if (value === "LAST_90_DAYS") {
-    return "the last 90 days";
-  }
-  if (value === "THIS_YEAR") {
-    return "the current calendar year";
-  }
-  return "all time";
+  return value;
 }
 
 function buildFilterSummaryText() {
   const statusLabel = state.selectedStatus === ALL_STATUSES_OPTION ? "all statuses" : state.selectedStatus;
-  const workUnitLabel = state.selectedWorkUnit === ALL_WORK_UNITS_OPTION ? "all DCI work units" : state.selectedWorkUnit;
+  const workUnitLabel = state.selectedWorkUnit === ALL_WORK_UNITS_OPTION ? "all requesting work units" : state.selectedWorkUnit;
 
   let periodLabel = getTimePeriodLabel(state.selectedTimePeriod);
   if (state.customStartDate || state.customEndDate) {
@@ -3195,7 +3614,6 @@ function buildFilterSummaryText() {
 }
 
 function buildTrendRows() {
-  const periodRange = getTimePeriodRange(state.selectedTimePeriod);
   const customRange = getCustomDateRange(state.customStartDate, state.customEndDate);
   const currentMonthEnd = getCurrentMonthEnd();
 
@@ -3204,6 +3622,9 @@ function buildTrendRows() {
       return false;
     }
     if (state.selectedStatus !== ALL_STATUSES_OPTION && !statusEquals(record.status, state.selectedStatus)) {
+      return false;
+    }
+    if (!recordMatchesFiscalYear(record, state.selectedTimePeriod)) {
       return false;
     }
     return true;
@@ -3227,7 +3648,6 @@ function buildTrendRows() {
     const receivedDate = record.received_date;
     if (receivedDate instanceof Date && !Number.isNaN(receivedDate.getTime())) {
       if (
-        recordMatchesDateRangeByDate(receivedDate, periodRange.start, periodRange.end) &&
         recordMatchesDateRangeByDate(receivedDate, customRange.start, customRange.end) &&
         recordMatchesDateRangeByDate(receivedDate, null, currentMonthEnd)
       ) {
@@ -3238,7 +3658,6 @@ function buildTrendRows() {
     const operationalClosedDate = getOperationalCloseDate(record);
     if (isOperationallyClosed(record) && operationalClosedDate instanceof Date && !Number.isNaN(operationalClosedDate.getTime())) {
       if (
-        recordMatchesDateRangeByDate(operationalClosedDate, periodRange.start, periodRange.end) &&
         recordMatchesDateRangeByDate(operationalClosedDate, customRange.start, customRange.end) &&
         recordMatchesDateRangeByDate(operationalClosedDate, null, currentMonthEnd)
       ) {
@@ -3902,7 +4321,7 @@ function exportExecutiveSummary() {
   const kpiSnapshot = getKpiSnapshot();
 
   const executiveRows = [
-    { metric: "Report Title", value: "Division of Criminal Investigation FOIA Command Dashboard" },
+    { metric: "Report Title", value: "ISP Procurement Dashboard" },
     { metric: "Export Date and Time", value: new Date().toLocaleString("en-US") },
     { metric: "Active Dashboard Filter", value: buildFilterSummaryText() },
     { metric: "1. NEW", value: kpiSnapshot.statusCounts[0] },

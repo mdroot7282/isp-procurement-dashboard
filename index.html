@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Division of Criminal Investigation FOIA Command Dashboard</title>
+  <title>Illinois State Police Procurement Dashboard</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Public+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
@@ -15,8 +15,8 @@
       <div class="auth-card-inner">
         <p class="auth-agency">Illinois State Police</p>
         <h1 id="authDashboardTitle" class="auth-title">
-          <span class="title-line title-line-primary">Division of Criminal Investigation</span>
-          <span class="title-line title-line-secondary">FOIA Command Dashboard</span>
+          <span class="title-line title-line-primary">Illinois State Police Procurement Dashboard</span>
+          <span class="title-line title-line-secondary"></span>
         </h1>
         <div class="auth-logo" aria-hidden="true">
           <img src="images/email-signature.png" alt="" class="auth-logo-image">
@@ -36,18 +36,24 @@
   </main>
 
   <div id="dashboardShell" class="app-shell" hidden>
+    <div id="devPreviewBanner" class="dev-preview-banner" role="status" aria-live="polite" hidden>
+      PREVIEW VERSION • SAMPLE PROCUREMENT DATA • SHAREPOINT INTEGRATION PENDING
+    </div>
+
     <header class="top-header">
-      <div class="header-left">
-        <div class="header-logo" aria-hidden="true">
-          <img src="images/email-signature.png" alt="" class="header-logo-image">
-        </div>
-      </div>
+      <div class="header-left" aria-hidden="true"></div>
 
       <div class="header-center brand-copy">
+        <div class="header-logo header-logo-centered" aria-hidden="true">
+          <img src="images/Seal_of_the_Illinois_State_Police.png" alt="" class="header-logo-image">
+        </div>
         <h1>
-          <span class="title-line title-line-primary">Division of Criminal Investigation</span>
-          <span class="title-line title-line-secondary">FOIA Command Dashboard</span>
+          <span class="title-line title-line-primary">Illinois State Police</span>
+          <span class="title-line title-line-office">Office of Finance</span>
+          <span class="title-line title-line-secondary">Procurement Management Dashboard</span>
         </h1>
+        <span class="header-title-divider" aria-hidden="true"></span>
+        <p class="header-meta">Enterprise Procurement Tracking • SharePoint Integrated • Microsoft Entra Authenticated</p>
       </div>
 
       <div class="header-right">
@@ -57,12 +63,6 @@
             <button id="darkModeToggle" class="btn" type="button" aria-label="Toggle dark mode">Dark Mode</button>
           </div>
         </div>
-
-        <div class="header-logo-col">
-          <div class="header-logo" aria-hidden="true">
-            <img src="images/email-signature.png" alt="" class="header-logo-image">
-          </div>
-        </div>
       </div>
     </header>
 
@@ -70,43 +70,60 @@
       <section class="main-content">
         <section class="panel filter-panel" aria-label="Dashboard filters">
           <div class="panel-header panel-header-filters">
-            <h2>Filters</h2>
+            <h2>Procurement Filters</h2>
             <div class="filter-controls-grid">
+              <label class="filter-control" for="tableWorkUnitFilter">
+                <span>Requesting Division</span>
+                <select id="tableWorkUnitFilter" aria-label="Filter by Requesting Division">
+                  <option value="ALL">All Requesting Divisions</option>
+                </select>
+              </label>
               <label class="filter-control" for="workUnitFilter">
-                <span>DCI Work Unit</span>
-                <select id="workUnitFilter" aria-label="Filter by DCI Work Unit">
-                  <option value="ALL">All DCI Work Units</option>
+                <span>Requesting Work Unit</span>
+                <select id="workUnitFilter" aria-label="Filter by Requesting Work Unit">
+                  <option value="ALL">All Requesting Work Units</option>
+                </select>
+              </label>
+              <label class="filter-control" for="tableStatusFilter">
+                <span>Assigned Liaison</span>
+                <select id="tableStatusFilter" aria-label="Filter by Assigned Liaison">
+                  <option value="ALL_STATUSES">All Liaisons</option>
                 </select>
               </label>
               <label class="filter-control" for="statusFilter">
                 <span>Status</span>
-                <select id="statusFilter" aria-label="Filter by FOIA Status">
+                <select id="statusFilter" aria-label="Filter by Procurement Status">
                   <option value="ALL_STATUSES">All Statuses</option>
                 </select>
               </label>
               <label class="filter-control" for="timePeriodFilter">
-                <span>Time Period</span>
-                <select id="timePeriodFilter" aria-label="Filter by Time Period">
-                  <option value="ALL_TIME">All Time</option>
-                  <option value="THIS_MONTH">This Month</option>
-                  <option value="LAST_30_DAYS">Last 30 Days</option>
-                  <option value="LAST_90_DAYS">Last 90 Days</option>
-                  <option value="THIS_YEAR">This Year</option>
+                <span>Fiscal Year</span>
+                <select id="timePeriodFilter" aria-label="Filter by Fiscal Year">
+                  <option value="ALL_FISCAL_YEARS">All Fiscal Years</option>
                 </select>
               </label>
-            </div>
-          </div>
-          <div class="custom-date-grid" aria-label="Custom date range">
-            <label class="filter-control" for="customStartDate">
-              <span>Custom Start Date</span>
-              <input id="customStartDate" type="date" aria-label="Custom start date">
-            </label>
-            <label class="filter-control" for="customEndDate">
-              <span>Custom End Date</span>
-              <input id="customEndDate" type="date" aria-label="Custom end date">
-            </label>
-            <div class="filter-actions">
-              <button id="clearFiltersButton" class="btn btn-refresh" type="button" aria-label="Clear all filters">Clear Filters</button>
+              <label class="filter-control" for="customStartDate">
+                <span>Submission Date</span>
+                <input id="customStartDate" type="date" aria-label="Submission date">
+              </label>
+              <label class="filter-control" for="customEndDate">
+                <span>Need By Date</span>
+                <input id="customEndDate" type="date" aria-label="Need by date">
+              </label>
+              <label class="filter-control" for="searchInput">
+                <span>Search</span>
+                <input id="searchInput" type="search" placeholder="Search title, division, work unit, liaison, or status" autocomplete="off">
+              </label>
+              <div class="filter-actions">
+                <button id="clearFiltersButton" class="btn btn-refresh" type="button" aria-label="Clear all filters">Clear Filters</button>
+              </div>
+              <label class="filter-control" for="tableReceivedSort" hidden>
+                <span>Sort</span>
+                <select id="tableReceivedSort" aria-label="Sort requests by submission date">
+                  <option value="RECEIVED_NEWEST">Newest First</option>
+                  <option value="RECEIVED_OLDEST">Oldest First</option>
+                </select>
+              </label>
             </div>
           </div>
           <div id="connectionStatusMessage" class="connection-status" role="status" aria-live="polite">Awaiting live SharePoint connection.</div>
@@ -137,172 +154,109 @@
         </section>
 
         <section class="kpi-grid" aria-label="Key performance indicators">
-          <div id="kpiScopeSummary" class="kpi-scope-summary" aria-live="polite">Showing all statuses for all DCI work units across all time.</div>
+          <div id="kpiScopeSummary" class="kpi-scope-summary" aria-live="polite">Showing all requests across current procurement filters.</div>
           <article class="kpi-card">
-            <h2>1. NEW</h2>
+            <h2>Active Requests</h2>
             <p id="kpiStatusNew" class="kpi-value">0</p>
           </article>
           <article class="kpi-card">
-            <h2>2. IN PROGRESS</h2>
+            <h2>Pending Liaison Review</h2>
             <p id="kpiStatusInProgress" class="kpi-value">0</p>
           </article>
           <article class="kpi-card">
-            <h2>Pending Redactions</h2>
+            <h2>Awaiting Procurement</h2>
             <p id="kpiStatusPendingRedactions" class="kpi-value">0</p>
           </article>
           <article class="kpi-card">
-            <h2>Average Days to Receive</h2>
-            <p id="kpiAvgDaysToReceive" class="kpi-value">0 Days</p>
-          </article>
-          <article class="kpi-card">
-            <h2>5. DCI COMPLETED</h2>
-            <p id="kpiStatusCompleted" class="kpi-value">0</p>
-          </article>
-          <article class="kpi-card">
-            <h2>Due in 10 Days</h2>
+            <h2>Awaiting Vendor</h2>
             <p id="kpiDue10" class="kpi-value">0</p>
           </article>
           <article class="kpi-card">
-            <h2>Due in 5 Days</h2>
-            <p id="kpiDue5" class="kpi-value">0</p>
+            <h2>Completed Requests</h2>
+            <p id="kpiStatusCompleted" class="kpi-value">0</p>
           </article>
           <article class="kpi-card">
-            <h2>Due Today</h2>
-            <p id="kpiDueToday" class="kpi-value">0</p>
-          </article>
-          <article class="kpi-card kpi-alert">
-            <h2>Overdue</h2>
+            <h2>Overdue Requests</h2>
             <p id="kpiOverdue" class="kpi-value">0</p>
           </article>
           <article class="kpi-card">
-            <h2>Average Days in Progress</h2>
+            <h2>Total Dollar Amount</h2>
+            <p id="kpiDue5" class="kpi-value kpi-value-currency" title="$0">$0</p>
+          </article>
+          <article class="kpi-card">
+            <h2>Average Days Open</h2>
             <p id="kpiAvgDaysInProgress" class="kpi-value">0</p>
-          </article>
-          <article class="kpi-card">
-            <h2>Opened This Month</h2>
-            <p id="kpiReceivedThisMonth" class="kpi-value">0</p>
-          </article>
-          <article class="kpi-card">
-            <h2>Closed This Month</h2>
-            <p id="kpiCompletedThisMonth" class="kpi-value">0</p>
           </article>
         </section>
 
         <section class="operations-grid">
-          <article class="panel chart-panel summary-panel">
+          <article id="divisionChartPanel" class="panel chart-panel">
             <div class="panel-header">
-              <h2>DCI Work Unit Summary</h2>
+              <h2>Requests by Division</h2>
             </div>
-            <div class="table-wrap summary-table-wrap">
-              <table aria-label="DCI Work Unit workload summary">
-                <thead>
-                  <tr>
-                    <th>DCI Work Unit</th>
-                    <th title="1. NEW" aria-label="1. NEW">New</th>
-                    <th title="2. IN PROGRESS" aria-label="2. IN PROGRESS">In Progress</th>
-                    <th title="Pending Redactions" aria-label="Pending Redactions">Pending Redactions</th>
-                    <th title="4. WORK UNIT RESPONDED" aria-label="4. WORK UNIT RESPONDED">Unit Responded</th>
-                    <th title="5. DCI COMPLETED" aria-label="5. DCI COMPLETED">Completed</th>
-                    <th title="Due in 10 Days (6-10 days remaining)" aria-label="Due in 10 Days">Due 10</th>
-                    <th title="Due in 5 Days (1-5 days remaining)" aria-label="Due in 5 Days">Due 5</th>
-                    <th title="Due Today" aria-label="Due Today">Due Today</th>
-                    <th title="Overdue" aria-label="Overdue">Overdue</th>
-                    <th title="Average Days In Progress" aria-label="Average Days In Progress">Avg Days</th>
-                    <th title="Opened This Month" aria-label="Opened This Month">Recv Mo</th>
-                    <th title="Closed This Month" aria-label="Closed This Month">Comp Mo</th>
-                    <th>Total</th>
-                  </tr>
-                </thead>
-                <tbody id="workUnitSummaryBody"></tbody>
-              </table>
+            <div class="panel-body panel-body-scroll">
+              <ul id="divisionChartList" class="mini-chart-list" aria-label="Requests by division"></ul>
             </div>
-            <p class="summary-note">Work-unit totals may exceed the DCI-wide total because FOIAs involving multiple work units are counted once for each participating unit.</p>
           </article>
 
-          <div class="analytics-row">
-            <article id="receivedCompletedPanel" class="panel trend-panel">
-              <div class="panel-header">
-                <h2>Opened vs. Closed</h2>
-              </div>
-              <div class="panel-body trend-panel-body">
-                <div class="table-wrap trend-table-wrap">
-                  <table aria-label="Opened versus closed trend">
-                    <thead>
-                      <tr>
-                        <th>Period</th>
-                        <th>Opened</th>
-                        <th>Closed</th>
-                      </tr>
-                    </thead>
-                    <tbody id="trendTableBody"></tbody>
-                  </table>
-                </div>
-              </div>
-            </article>
+          <article id="statusChartPanel" class="panel chart-panel">
+            <div class="panel-header">
+              <h2>Requests by Status</h2>
+            </div>
+            <div class="panel-body panel-body-scroll">
+              <ul id="statusChartList" class="mini-chart-list" aria-label="Requests by status"></ul>
+            </div>
+          </article>
 
-            <article id="upcomingDeadlinesPanel" class="panel deadlines-panel">
-              <div class="panel-header">
-                <h2>Upcoming Deadlines</h2>
+          <article id="receivedCompletedPanel" class="panel chart-panel">
+            <div class="panel-header">
+              <h2>Monthly Submitted vs Completed</h2>
+            </div>
+            <div class="panel-body panel-body-scroll">
+              <div class="table-wrap trend-table-wrap">
+                <table aria-label="Monthly submitted versus completed trend">
+                  <thead>
+                    <tr>
+                      <th>Period</th>
+                      <th>Submitted</th>
+                      <th>Completed</th>
+                    </tr>
+                  </thead>
+                  <tbody id="trendTableBody"></tbody>
+                </table>
               </div>
-              <div class="panel-body panel-body-scroll deadlines-panel-body">
-                <ul id="upcomingDeadlines" class="deadline-list" aria-label="Upcoming deadlines"></ul>
-              </div>
-            </article>
+            </div>
+          </article>
 
-            <article id="commandAlertsPanel" class="panel alerts-panel">
-              <div class="panel-header">
-                <h2>Command Alerts</h2>
-              </div>
-              <div class="panel-body panel-body-scroll alerts-panel-body">
-                <ul id="commandAlerts" class="alerts-list" aria-label="Command alerts"></ul>
-              </div>
-            </article>
-          </div>
+          <article id="liaisonChartPanel" class="panel chart-panel">
+            <div class="panel-header">
+              <h2>Requests by Liaison</h2>
+            </div>
+            <div class="panel-body panel-body-scroll">
+              <ul id="liaisonChartList" class="mini-chart-list" aria-label="Requests by liaison"></ul>
+            </div>
+          </article>
         </section>
 
         <section class="requests-row">
           <section class="panel request-panel">
             <div class="panel-header panel-header-stacked">
-              <h2>FOIA Requests</h2>
-              <label class="search-box" for="searchInput">
-                <span>Search</span>
-                <input id="searchInput" type="search" placeholder="Search by FOIA number, subject, DCI work unit, or status" autocomplete="off">
-              </label>
-              <div class="request-local-filter-bar" aria-label="FOIA table filters and sorting">
-                <label class="filter-control" for="tableWorkUnitFilter">
-                  <span>DCI Work Unit</span>
-                  <select id="tableWorkUnitFilter" aria-label="Filter FOIA table by DCI Work Unit">
-                    <option value="ALL">All Work Units</option>
-                  </select>
-                </label>
-                <label class="filter-control" for="tableStatusFilter">
-                  <span>Exact Status</span>
-                  <select id="tableStatusFilter" aria-label="Filter FOIA table by exact status">
-                    <option value="ALL_STATUSES">All Statuses</option>
-                  </select>
-                </label>
-                <label class="filter-control" for="tableReceivedSort">
-                  <span>Date DCI Received</span>
-                  <select id="tableReceivedSort" aria-label="Sort FOIA table by date DCI received">
-                    <option value="RECEIVED_NEWEST">Newest First</option>
-                    <option value="RECEIVED_OLDEST">Oldest First</option>
-                  </select>
-                </label>
-              </div>
+              <h2>Procurement Requests</h2>
+              <p class="section-subtitle">Showing requests from the currently selected filters.</p>
             </div>
             <div class="panel-body panel-body-scroll request-panel-body">
               <div class="table-wrap foia-table-wrap">
-                <table aria-label="FOIA request table">
+                <table aria-label="Procurement request table">
                   <thead>
                     <tr>
-                      <th>FOIA Number</th>
-                      <th>Subject</th>
-                      <th>DCI Work Unit</th>
-                      <th>Exact Status</th>
-                      <th>Date DCI Received</th>
-                      <th>Due Date</th>
-                      <th>Date Closed</th>
-                      <th title="Days In Progress / Days To Complete" aria-label="Days In Progress / Days To Complete">Days to Complete</th>
+                      <th>Request Title</th>
+                      <th>Division</th>
+                      <th>Work Unit</th>
+                      <th>Assigned Liaison</th>
+                      <th>Submission Date</th>
+                      <th>Need By Date</th>
+                      <th>Status</th>
+                      <th>Amount</th>
                     </tr>
                   </thead>
                   <tbody id="foiaTableBody"></tbody>
@@ -313,10 +267,10 @@
 
           <aside class="detail-panel panel" aria-live="polite">
             <div class="panel-header">
-              <h2>Request Details</h2>
+              <h2>Procurement Request Details</h2>
             </div>
             <div id="detailContent" class="detail-content panel-body panel-body-scroll">
-              <p class="placeholder">Select a FOIA request to view detailed information.</p>
+              <p class="placeholder">Select a procurement request to view detailed information.</p>
             </div>
           </aside>
         </section>
@@ -347,6 +301,8 @@
   <script src="vendor/msal-browser.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/xlsx/dist/xlsx.full.min.js"></script>
   <script src="graph-config.js"></script>
+  <script src="procurementFieldMappings.js"></script>
+  <script src="dev-preview.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

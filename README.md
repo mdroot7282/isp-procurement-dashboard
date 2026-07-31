@@ -1,55 +1,48 @@
-# Division of Criminal Investigation FOIA Command Dashboard
+# ISP Procurement Dashboard
 
-Static dashboard prototype for tracking Illinois State Police FOIA requests.
+Illinois State Police Procurement Dashboard for tracking procurement requests.
 
-This dashboard requires Microsoft authentication and loads live data from SharePoint through Microsoft Graph.
+This dashboard uses Microsoft Graph authentication and connects to SharePoint to load live data.
 
 ## Files
 
 - `index.html` - dashboard layout and UI containers
-- `style.css` - executive-style law enforcement dashboard theme
+- `style.css` - dashboard styling and theme
 - `app.js` - data loading, KPI calculations, table rendering, and interactions
-- `graph-config.js` - local Graph auth configuration (token or MSAL settings)
+- `graph-config.js` - Graph auth configuration (access token or MSAL settings)
 
 ## Features
 
-- Header: Division of Criminal Investigation FOIA Command Dashboard
-- KPI cards:
-	- Total Open FOIAs
-	- Due in 10 Days
-	- Due in 5 Days
-	- Due Today
-	- Overdue
-	- Average Days Open
-	- Closed This Month
-	- Open Work Units
+- Header: ISP Procurement Dashboard
+- KPI cards for open requests, deadlines, completion, and timing metrics
 - Combined filters:
-	- DCI Work Unit
-	- Status (All Statuses, 1. NEW, 2. IN PROGRESS, 3. PENDING WITH LEGAL, 4. WORK UNIT RESPONDED, 5. DCI COMPLETED)
-	- Time period and custom date range
-	- Search query
-- DCI Work Unit summary with per-status counts and total
+  - Work Unit
+  - Status
+  - Time period and custom date range
+  - Search query
+- Work Unit summary with per-status counts and totals
 - Upcoming deadlines panel
-- Searchable FOIA request table
-- Right-side detail panel for selected request
+- Searchable procurement request table
+- Detail panel for selected request
 - Dark mode toggle
-- Presentation mode toggle
 - SharePoint list resolution by URL path match (`/Lists/DCI%20FOIA/`)
 - Full list item retrieval with Graph pagination (`@odata.nextLink`)
 
 ## SharePoint / Graph Connection
 
-Target site:
+Configured target site:
 
 - `https://ilgov.sharepoint.com/teams/ISP.DCI.Commanders`
 
-Target list path:
+Configured target list path:
 
 - `/Lists/DCI%20FOIA/`
 
-Expected display name:
+Configured list display-name fallbacks:
 
 - `DCI FOIA`
+- `DCI FOIA TRACKER`
+- `DCI FOIA Tracker`
 
 ### 1) Configure authentication in `graph-config.js`
 
@@ -72,7 +65,7 @@ Open:
 
 - `http://localhost:8080`
 
-### 3) Verify list resolution
+### 3) Verify SharePoint list resolution
 
 Open the browser console. On successful connection, the app logs:
 
@@ -80,7 +73,7 @@ Open the browser console. On successful connection, the app logs:
 - resolved list `displayName`
 - resolved list `webUrl`
 
-The app resolves the site with Graph, enumerates all site lists, and selects the list whose `webUrl` contains `/Lists/DCI%20FOIA/` (preferred), with display name as fallback.
+The app resolves the site with Graph, enumerates all site lists, and selects the list whose `webUrl` contains `/Lists/DCI%20FOIA/` (preferred), with display name fallback matching the configured list names.
 
 After list resolution, the app retrieves all accessible list items from:
 
@@ -92,31 +85,10 @@ It follows `@odata.nextLink` until every page is loaded, then applies dashboard 
 
 Because the dashboard fetches JSON, run it from a local web server.
 
-Option 1 (Python):
-
 ```bash
 python3 -m http.server 8080
 ```
 
 Then open:
 
-`http://localhost:8080`
-
-## Data Notes
-
-- All records are DCI-only and use `dci_work_unit`
-- Status labels are preserved exactly from SharePoint choice values
-- Fallback status choices are:
-	- 1. NEW
-	- 2. IN PROGRESS
-	- 3. PENDING WITH LEGAL
-	- 4. WORK UNIT RESPONDED
-	- 5. DCI COMPLETED
-- Open-stage calculations use statuses 1-4; completed calculations use status 5 only
-- For time-period filtering, open-stage statuses use DATE DCI RECEIVED (Created fallback) and completed uses DATE CLOSED
-
-## Next Steps
-
-- Add assigned-analyst filtering
-- Add CSV export
-- Add trend chart visualizations for open vs completed by period
+- `http://localhost:8080`
