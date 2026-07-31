@@ -1,0 +1,352 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Division of Criminal Investigation FOIA Command Dashboard</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Public+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main id="authShell" class="auth-shell" aria-live="polite">
+    <section class="auth-card" aria-labelledby="authDashboardTitle">
+      <div class="auth-card-inner">
+        <p class="auth-agency">Illinois State Police</p>
+        <h1 id="authDashboardTitle" class="auth-title">
+          <span class="title-line title-line-primary">Division of Criminal Investigation</span>
+          <span class="title-line title-line-secondary">FOIA Command Dashboard</span>
+        </h1>
+        <div class="auth-logo" aria-hidden="true">
+          <img src="images/email-signature.png" alt="" class="auth-logo-image">
+        </div>
+        <div class="auth-copy">
+          <p id="authStateHeading" class="auth-state-heading">Secure Access Required</p>
+          <p id="authPrimaryMessage" class="auth-primary-message">This application contains official law enforcement information.</p>
+          <p id="authSecondaryMessage" class="auth-secondary-message">You must sign in with your Illinois.gov Microsoft account to continue.</p>
+        </div>
+        <div id="authSpinner" class="auth-spinner" hidden aria-hidden="true"></div>
+        <div class="auth-actions">
+          <button id="loginSignInButton" class="btn btn-signin auth-primary-button" type="button" aria-label="Sign in with Microsoft">Sign in with Microsoft</button>
+          <button id="authSecondaryButton" class="btn btn-refresh auth-secondary-button" type="button" hidden></button>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <div id="dashboardShell" class="app-shell" hidden>
+    <header class="top-header">
+      <div class="header-left">
+        <div class="header-logo" aria-hidden="true">
+          <img src="images/email-signature.png" alt="" class="header-logo-image">
+        </div>
+      </div>
+
+      <div class="header-center brand-copy">
+        <h1>
+          <span class="title-line title-line-primary">Division of Criminal Investigation</span>
+          <span class="title-line title-line-secondary">FOIA Command Dashboard</span>
+        </h1>
+      </div>
+
+      <div class="header-right">
+        <div class="header-buttons-col">
+          <div class="header-actions">
+            <button id="signOutButton" class="btn btn-signin" type="button" aria-label="Sign out of Microsoft">Sign Out</button>
+            <button id="darkModeToggle" class="btn" type="button" aria-label="Toggle dark mode">Dark Mode</button>
+          </div>
+        </div>
+
+        <div class="header-logo-col">
+          <div class="header-logo" aria-hidden="true">
+            <img src="images/email-signature.png" alt="" class="header-logo-image">
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <main class="dashboard-grid">
+      <section class="main-content">
+        <section class="panel filter-panel" aria-label="Dashboard filters">
+          <div class="panel-header panel-header-filters">
+            <h2>Filters</h2>
+            <div class="filter-controls-grid">
+              <label class="filter-control" for="workUnitFilter">
+                <span>DCI Work Unit</span>
+                <select id="workUnitFilter" aria-label="Filter by DCI Work Unit">
+                  <option value="ALL">All DCI Work Units</option>
+                </select>
+              </label>
+              <label class="filter-control" for="statusFilter">
+                <span>Status</span>
+                <select id="statusFilter" aria-label="Filter by FOIA Status">
+                  <option value="ALL_STATUSES">All Statuses</option>
+                </select>
+              </label>
+              <label class="filter-control" for="timePeriodFilter">
+                <span>Time Period</span>
+                <select id="timePeriodFilter" aria-label="Filter by Time Period">
+                  <option value="ALL_TIME">All Time</option>
+                  <option value="THIS_MONTH">This Month</option>
+                  <option value="LAST_30_DAYS">Last 30 Days</option>
+                  <option value="LAST_90_DAYS">Last 90 Days</option>
+                  <option value="THIS_YEAR">This Year</option>
+                </select>
+              </label>
+            </div>
+          </div>
+          <div class="custom-date-grid" aria-label="Custom date range">
+            <label class="filter-control" for="customStartDate">
+              <span>Custom Start Date</span>
+              <input id="customStartDate" type="date" aria-label="Custom start date">
+            </label>
+            <label class="filter-control" for="customEndDate">
+              <span>Custom End Date</span>
+              <input id="customEndDate" type="date" aria-label="Custom end date">
+            </label>
+            <div class="filter-actions">
+              <button id="clearFiltersButton" class="btn btn-refresh" type="button" aria-label="Clear all filters">Clear Filters</button>
+            </div>
+          </div>
+          <div id="connectionStatusMessage" class="connection-status" role="status" aria-live="polite">Awaiting live SharePoint connection.</div>
+          <div class="connection-toolbar">
+            <button id="refreshNowButton" class="btn btn-refresh" type="button" aria-label="Refresh SharePoint data now">Refresh Now</button>
+            <div class="export-control">
+              <button
+                id="exportMenuButton"
+                class="btn btn-refresh export-menu-button"
+                type="button"
+                aria-label="Export dashboard data"
+                aria-haspopup="menu"
+                aria-expanded="false"
+                aria-controls="exportMenu"
+              >
+                Export
+              </button>
+              <div id="exportMenu" class="export-menu" role="menu" aria-label="Export options" hidden>
+                <button type="button" role="menuitem" class="export-menu-item" data-export-action="current">Export Current View</button>
+                <button type="button" role="menuitem" class="export-menu-item" data-export-action="all">Export All Requests</button>
+                <button type="button" role="menuitem" class="export-menu-item" data-export-action="work-unit">Export by Work Unit</button>
+                <button type="button" role="menuitem" class="export-menu-item" data-export-action="executive">Export Executive Summary</button>
+              </div>
+            </div>
+            <span class="last-updated">Last Updated: <strong id="lastUpdatedValue">Never</strong></span>
+          </div>
+          <div id="exportStatusMessage" class="export-status" role="status" aria-live="polite" hidden></div>
+        </section>
+
+        <section class="kpi-grid" aria-label="Key performance indicators">
+          <div id="kpiScopeSummary" class="kpi-scope-summary" aria-live="polite">Showing all statuses for all DCI work units across all time.</div>
+          <article class="kpi-card">
+            <h2>1. NEW</h2>
+            <p id="kpiStatusNew" class="kpi-value">0</p>
+          </article>
+          <article class="kpi-card">
+            <h2>2. IN PROGRESS</h2>
+            <p id="kpiStatusInProgress" class="kpi-value">0</p>
+          </article>
+          <article class="kpi-card">
+            <h2>Pending Redactions</h2>
+            <p id="kpiStatusPendingRedactions" class="kpi-value">0</p>
+          </article>
+          <article class="kpi-card">
+            <h2>Average Days to Receive</h2>
+            <p id="kpiAvgDaysToReceive" class="kpi-value">0 Days</p>
+          </article>
+          <article class="kpi-card">
+            <h2>5. DCI COMPLETED</h2>
+            <p id="kpiStatusCompleted" class="kpi-value">0</p>
+          </article>
+          <article class="kpi-card">
+            <h2>Due in 10 Days</h2>
+            <p id="kpiDue10" class="kpi-value">0</p>
+          </article>
+          <article class="kpi-card">
+            <h2>Due in 5 Days</h2>
+            <p id="kpiDue5" class="kpi-value">0</p>
+          </article>
+          <article class="kpi-card">
+            <h2>Due Today</h2>
+            <p id="kpiDueToday" class="kpi-value">0</p>
+          </article>
+          <article class="kpi-card kpi-alert">
+            <h2>Overdue</h2>
+            <p id="kpiOverdue" class="kpi-value">0</p>
+          </article>
+          <article class="kpi-card">
+            <h2>Average Days in Progress</h2>
+            <p id="kpiAvgDaysInProgress" class="kpi-value">0</p>
+          </article>
+          <article class="kpi-card">
+            <h2>Opened This Month</h2>
+            <p id="kpiReceivedThisMonth" class="kpi-value">0</p>
+          </article>
+          <article class="kpi-card">
+            <h2>Closed This Month</h2>
+            <p id="kpiCompletedThisMonth" class="kpi-value">0</p>
+          </article>
+        </section>
+
+        <section class="operations-grid">
+          <article class="panel chart-panel summary-panel">
+            <div class="panel-header">
+              <h2>DCI Work Unit Summary</h2>
+            </div>
+            <div class="table-wrap summary-table-wrap">
+              <table aria-label="DCI Work Unit workload summary">
+                <thead>
+                  <tr>
+                    <th>DCI Work Unit</th>
+                    <th title="1. NEW" aria-label="1. NEW">New</th>
+                    <th title="2. IN PROGRESS" aria-label="2. IN PROGRESS">In Progress</th>
+                    <th title="Pending Redactions" aria-label="Pending Redactions">Pending Redactions</th>
+                    <th title="4. WORK UNIT RESPONDED" aria-label="4. WORK UNIT RESPONDED">Unit Responded</th>
+                    <th title="5. DCI COMPLETED" aria-label="5. DCI COMPLETED">Completed</th>
+                    <th title="Due in 10 Days (6-10 days remaining)" aria-label="Due in 10 Days">Due 10</th>
+                    <th title="Due in 5 Days (1-5 days remaining)" aria-label="Due in 5 Days">Due 5</th>
+                    <th title="Due Today" aria-label="Due Today">Due Today</th>
+                    <th title="Overdue" aria-label="Overdue">Overdue</th>
+                    <th title="Average Days In Progress" aria-label="Average Days In Progress">Avg Days</th>
+                    <th title="Opened This Month" aria-label="Opened This Month">Recv Mo</th>
+                    <th title="Closed This Month" aria-label="Closed This Month">Comp Mo</th>
+                    <th>Total</th>
+                  </tr>
+                </thead>
+                <tbody id="workUnitSummaryBody"></tbody>
+              </table>
+            </div>
+            <p class="summary-note">Work-unit totals may exceed the DCI-wide total because FOIAs involving multiple work units are counted once for each participating unit.</p>
+          </article>
+
+          <div class="analytics-row">
+            <article id="receivedCompletedPanel" class="panel trend-panel">
+              <div class="panel-header">
+                <h2>Opened vs. Closed</h2>
+              </div>
+              <div class="panel-body trend-panel-body">
+                <div class="table-wrap trend-table-wrap">
+                  <table aria-label="Opened versus closed trend">
+                    <thead>
+                      <tr>
+                        <th>Period</th>
+                        <th>Opened</th>
+                        <th>Closed</th>
+                      </tr>
+                    </thead>
+                    <tbody id="trendTableBody"></tbody>
+                  </table>
+                </div>
+              </div>
+            </article>
+
+            <article id="upcomingDeadlinesPanel" class="panel deadlines-panel">
+              <div class="panel-header">
+                <h2>Upcoming Deadlines</h2>
+              </div>
+              <div class="panel-body panel-body-scroll deadlines-panel-body">
+                <ul id="upcomingDeadlines" class="deadline-list" aria-label="Upcoming deadlines"></ul>
+              </div>
+            </article>
+
+            <article id="commandAlertsPanel" class="panel alerts-panel">
+              <div class="panel-header">
+                <h2>Command Alerts</h2>
+              </div>
+              <div class="panel-body panel-body-scroll alerts-panel-body">
+                <ul id="commandAlerts" class="alerts-list" aria-label="Command alerts"></ul>
+              </div>
+            </article>
+          </div>
+        </section>
+
+        <section class="requests-row">
+          <section class="panel request-panel">
+            <div class="panel-header panel-header-stacked">
+              <h2>FOIA Requests</h2>
+              <label class="search-box" for="searchInput">
+                <span>Search</span>
+                <input id="searchInput" type="search" placeholder="Search by FOIA number, subject, DCI work unit, or status" autocomplete="off">
+              </label>
+              <div class="request-local-filter-bar" aria-label="FOIA table filters and sorting">
+                <label class="filter-control" for="tableWorkUnitFilter">
+                  <span>DCI Work Unit</span>
+                  <select id="tableWorkUnitFilter" aria-label="Filter FOIA table by DCI Work Unit">
+                    <option value="ALL">All Work Units</option>
+                  </select>
+                </label>
+                <label class="filter-control" for="tableStatusFilter">
+                  <span>Exact Status</span>
+                  <select id="tableStatusFilter" aria-label="Filter FOIA table by exact status">
+                    <option value="ALL_STATUSES">All Statuses</option>
+                  </select>
+                </label>
+                <label class="filter-control" for="tableReceivedSort">
+                  <span>Date DCI Received</span>
+                  <select id="tableReceivedSort" aria-label="Sort FOIA table by date DCI received">
+                    <option value="RECEIVED_NEWEST">Newest First</option>
+                    <option value="RECEIVED_OLDEST">Oldest First</option>
+                  </select>
+                </label>
+              </div>
+            </div>
+            <div class="panel-body panel-body-scroll request-panel-body">
+              <div class="table-wrap foia-table-wrap">
+                <table aria-label="FOIA request table">
+                  <thead>
+                    <tr>
+                      <th>FOIA Number</th>
+                      <th>Subject</th>
+                      <th>DCI Work Unit</th>
+                      <th>Exact Status</th>
+                      <th>Date DCI Received</th>
+                      <th>Due Date</th>
+                      <th>Date Closed</th>
+                      <th title="Days In Progress / Days To Complete" aria-label="Days In Progress / Days To Complete">Days to Complete</th>
+                    </tr>
+                  </thead>
+                  <tbody id="foiaTableBody"></tbody>
+                </table>
+              </div>
+            </div>
+          </section>
+
+          <aside class="detail-panel panel" aria-live="polite">
+            <div class="panel-header">
+              <h2>Request Details</h2>
+            </div>
+            <div id="detailContent" class="detail-content panel-body panel-body-scroll">
+              <p class="placeholder">Select a FOIA request to view detailed information.</p>
+            </div>
+          </aside>
+        </section>
+
+        <section class="panel diagnostics-admin-panel" aria-label="Administrator diagnostics">
+          <details class="diagnostics-accordion">
+            <summary class="diagnostics-accordion-summary">
+              <span class="diagnostics-admin-title">Connection Diagnostics (Administrator)</span>
+              <span class="diagnostics-admin-note">For troubleshooting and system diagnostics only.</span>
+            </summary>
+            <div class="connection-diagnostics" aria-label="Connection diagnostics">
+              <ul>
+                <li><span>Authentication status</span><strong id="diagAuthStatus">Not signed in</strong></li>
+                <li><span>Signed-in user</span><strong id="diagSignedInUser">N/A</strong></li>
+                <li><span>Site resolved</span><strong id="diagSiteResolved">No</strong></li>
+                <li><span>List resolved</span><strong id="diagListResolved">No</strong></li>
+                <li><span>Live items loaded</span><strong id="diagLiveItemsLoaded">0</strong></li>
+                <li><span>Current data source</span><strong id="diagDataSource">None</strong></li>
+                <li><span>Last successful refresh</span><strong id="diagLastUpdated">Never</strong></li>
+              </ul>
+            </div>
+          </details>
+        </section>
+      </section>
+    </main>
+  </div>
+
+  <script src="vendor/msal-browser.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/xlsx/dist/xlsx.full.min.js"></script>
+  <script src="graph-config.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
