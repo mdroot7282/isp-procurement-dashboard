@@ -574,6 +574,7 @@ async function startApplication() {
   });
   updateAuthDiagnostics(account, "Signed in");
   setAuthControlsEnabled({ loginEnabled: false, refreshEnabled: true, signOutEnabled: true });
+  void runTemporaryIntegrationDiagnostics();
 
   if (isDevelopmentPreviewEnabled()) {
     startDevelopmentPreview();
@@ -764,7 +765,6 @@ async function refreshLiveData(options = {}) {
 async function loadLiveSharePointData() {
   const token = await acquireGraphAccessToken();
   console.info("Token acquired silently");
-  void runTemporaryIntegrationDiagnostics(token);
 
   const site = await resolveSharePointSite(token);
   state.liveConnection.site.id = site.id || "";
@@ -1096,8 +1096,11 @@ async function resolveFoiaList(token, siteId) {
 
 // TEMPORARY INTEGRATION DIAGNOSTICS: resolves the approved ISP Procurement site/list.
 // This can be removed after the SharePoint Site ID and List ID are confirmed.
-async function runTemporaryIntegrationDiagnostics(token) {
+async function runTemporaryIntegrationDiagnostics() {
   try {
+    const token = await acquireGraphAccessToken();
+    console.info("Temporary integration diagnostics: Microsoft Graph token acquired");
+
     const siteEndpoint = `${GRAPH_ROOT}/sites/${TEMP_DIAGNOSTIC_SHAREPOINT_HOSTNAME}:${encodeURI(TEMP_DIAGNOSTIC_SHAREPOINT_SITE_PATH)}?$select=id,displayName,webUrl`;
     console.info("Temporary integration diagnostics: resolving ISP Procurement SharePoint site", {
       hostname: TEMP_DIAGNOSTIC_SHAREPOINT_HOSTNAME,
@@ -1127,14 +1130,12 @@ async function runTemporaryIntegrationDiagnostics(token) {
       throw new Error(`ISP Procurement SharePoint list not found: ${TEMP_DIAGNOSTIC_SHAREPOINT_LIST_DISPLAY_NAME}`);
     }
 
-    console.info("Temporary integration diagnostics: ISP Procurement SharePoint IDs confirmed", {
-      "SharePoint Site ID": site.id || "",
-      "SharePoint List ID": list.id || "",
-      "SharePoint Site webUrl": site.webUrl || "",
-      "List display name": list.displayName || ""
-    });
+    console.info("SHAREPOINT SITE ID:", site.id || "");
+    console.info("SHAREPOINT LIST ID:", list.id || "");
+    console.info("SHAREPOINT SITE URL:", site.webUrl || "");
+    console.info("SHAREPOINT LIST NAME:", list.displayName || "");
   } catch (error) {
-    console.warn("Temporary integration diagnostics: ISP Procurement SharePoint discovery failed", error);
+    console.error("Temporary integration diagnostics: ISP Procurement SharePoint discovery failed", error);
   }
 }
 
