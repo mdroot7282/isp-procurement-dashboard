@@ -75,6 +75,10 @@ const SHAREPOINT_HOSTNAME = "ilgov.sharepoint.com";
 const SHAREPOINT_SITE_PATH = "/teams/ISP.DCI.Commanders";
 const SHAREPOINT_FOIA_LIST_PATH = "/Lists/DCI%20FOIA/";
 const SHAREPOINT_FOIA_LIST_NAME_FALLBACKS = ["DCI FOIA", "DCI FOIA TRACKER", "DCI FOIA Tracker"];
+// TEMPORARY INTEGRATION DIAGNOSTICS: remove after ISP Procurement SharePoint IDs are confirmed.
+const TEMP_DIAGNOSTIC_SHAREPOINT_HOSTNAME = "ilgov.sharepoint.com";
+const TEMP_DIAGNOSTIC_SHAREPOINT_SITE_PATH = "/teams/ISP-Procurement";
+const TEMP_DIAGNOSTIC_SHAREPOINT_LIST_DISPLAY_NAME = "ISP Procurement Form Tracker";
 const AUTH_REDIRECT_PENDING_KEY = "authenticationRedirectPending";
 const GRAPH_RETRYABLE_STATUS = new Set([429, 500, 502, 503, 504]);
 const GRAPH_MAX_RETRIES = 2;
@@ -757,6 +761,7 @@ async function refreshLiveData(options = {}) {
 async function loadLiveSharePointData() {
   const token = await acquireGraphAccessToken();
   console.info("Token acquired silently");
+  void runTemporaryIntegrationDiagnostics(token);
 
   const site = await resolveSharePointSite(token);
   state.liveConnection.site.id = site.id || "";
@@ -1083,6 +1088,50 @@ async function resolveFoiaList(token, siteId) {
       "SharePoint site connected, but the procurement list could not be located.",
       error
     );
+  }
+}
+
+// TEMPORARY INTEGRATION DIAGNOSTICS: resolves the approved ISP Procurement site/list.
+// This can be removed after the SharePoint Site ID and List ID are confirmed.
+async function runTemporaryIntegrationDiagnostics(token) {
+  try {
+    const siteEndpoint = `${GRAPH_ROOT}/sites/${TEMP_DIAGNOSTIC_SHAREPOINT_HOSTNAME}:${encodeURI(TEMP_DIAGNOSTIC_SHAREPOINT_SITE_PATH)}?$select=id,displayName,webUrl`;
+    console.info("Temporary integration diagnostics: resolving ISP Procurement SharePoint site", {
+      hostname: TEMP_DIAGNOSTIC_SHAREPOINT_HOSTNAME,
+      sitePath: TEMP_DIAGNOSTIC_SHAREPOINT_SITE_PATH
+    });
+
+    const siteResponse = await graphFetch(token, siteEndpoint);
+    const site = siteResponse.data || {};
+
+    if (!site.id) {
+      throw new Error("ISP Procurement SharePoint site response was missing a site id.");
+    }
+
+    const encodedSiteId = encodeURIComponent(site.id);
+    let nextUrl = `${GRAPH_ROOT}/sites/${encodedSiteId}/lists?$select=id,displayName,name,webUrl`;
+    const lists = [];
+
+    while (nextUrl) {
+      const listResponse = await graphFetch(token, nextUrl);
+      lists.push(...(listResponse.data?.value || []));
+      nextUrl = listResponse.data?.["@odata.nextLink"] || null;
+    }
+
+    const list = lists.find((candidate) => candidate.displayName === TEMP_DIAGNOSTIC_SHAREPOINT_LIST_DISPLAY_NAME);
+
+    if (!list) {
+      throw new Error(`ISP Procurement SharePoint list not found: ${TEMP_DIAGNOSTIC_SHAREPOINT_LIST_DISPLAY_NAME}`);
+    }
+
+    console.info("Temporary integration diagnostics: ISP Procurement SharePoint IDs confirmed", {
+      "SharePoint Site ID": site.id || "",
+      "SharePoint List ID": list.id || "",
+      "SharePoint Site webUrl": site.webUrl || "",
+      "List display name": list.displayName || ""
+    });
+  } catch (error) {
+    console.warn("Temporary integration diagnostics: ISP Procurement SharePoint discovery failed", error);
   }
 }
 
