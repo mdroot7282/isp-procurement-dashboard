@@ -71,14 +71,8 @@ const GRAPH_ROOT = "https://graph.microsoft.com/v1.0";
 const DEFAULT_GRAPH_SCOPES = ["User.Read", "Sites.Read.All"];
 const LIVE_REFRESH_INTERVAL_MS = 5 * 60 * 1000;
 const SHAREPOINT_LOAD_TIMEOUT_MS = 45 * 1000;
-const SHAREPOINT_HOSTNAME = "ilgov.sharepoint.com";
-const SHAREPOINT_SITE_PATH = "/teams/ISP.DCI.Commanders";
-const SHAREPOINT_FOIA_LIST_PATH = "/Lists/DCI%20FOIA/";
-const SHAREPOINT_FOIA_LIST_NAME_FALLBACKS = ["DCI FOIA", "DCI FOIA TRACKER", "DCI FOIA Tracker"];
-// TEMPORARY INTEGRATION DIAGNOSTICS: remove after ISP Procurement SharePoint IDs are confirmed.
-const TEMP_DIAGNOSTIC_SHAREPOINT_HOSTNAME = "ilgov.sharepoint.com";
-const TEMP_DIAGNOSTIC_SHAREPOINT_SITE_PATH = "/teams/ISP-Procurement";
-const TEMP_DIAGNOSTIC_SHAREPOINT_LIST_DISPLAY_NAME = "ISP Procurement Form Tracker";
+const SHAREPOINT_SITE_ID = "ilgov.sharepoint.com,ce704da6-6d94-4156-a828-4553989618f1,56820fe1-3a1b-476e-8632-8484ef007e9f";
+const SHAREPOINT_LIST_ID = "249135c6-410d-4305-934e-09fa25cf0f45";
 const AUTH_REDIRECT_PENDING_KEY = "authenticationRedirectPending";
 const GRAPH_RETRYABLE_STATUS = new Set([429, 500, 502, 503, 504]);
 const GRAPH_MAX_RETRIES = 2;
@@ -574,12 +568,6 @@ async function startApplication() {
   });
   updateAuthDiagnostics(account, "Signed in");
   setAuthControlsEnabled({ loginEnabled: false, refreshEnabled: true, signOutEnabled: true });
-  void runTemporaryIntegrationDiagnostics();
-
-  if (isDevelopmentPreviewEnabled()) {
-    startDevelopmentPreview();
-    return;
-  }
 
   setAppView("loading");
   const loaded = await refreshLiveData({ reason: "startup", showBusyState: false });
@@ -714,23 +702,6 @@ async function refreshLiveData(options = {}) {
     showBusyState = false
   } = options;
 
-  if (isDevelopmentPreviewEnabled()) {
-    if (showBusyState) {
-      elements.refreshNowButton.disabled = true;
-      elements.refreshNowButton.textContent = "Refreshing...";
-    }
-
-    try {
-      loadDevelopmentPreviewData();
-      return true;
-    } finally {
-      if (showBusyState) {
-        elements.refreshNowButton.disabled = false;
-        elements.refreshNowButton.textContent = "Refresh Now";
-      }
-    }
-  }
-
   if (dataLoadPromise) {
     return dataLoadPromise;
   }
@@ -804,12 +775,13 @@ async function loadLiveSharePointData() {
   logFoiaNumberValidationSummary(items, graphRecords);
 
   state.diagnostics.liveItemsLoaded = items.length;
-  state.diagnostics.dataSource = "SharePoint";
+  state.diagnostics.dataSource = "Live SharePoint Integration";
   state.diagnostics.lastUpdated = new Date();
   console.info("Records loaded", {
     count: items.length
   });
-  showStatusMessage("Live SharePoint data connected", "live");
+  setDevelopmentPreviewBannerVisibility(false);
+  showStatusMessage("Live SharePoint integration connected", "live");
   renderDiagnostics();
 
   setDashboardRecords(graphRecords);
@@ -1013,7 +985,8 @@ async function graphFetch(token, url) {
 }
 
 async function resolveSharePointSite(token) {
-  const siteEndpoint = `${GRAPH_ROOT}/sites/${SHAREPOINT_HOSTNAME}:${encodeURI(SHAREPOINT_SITE_PATH)}?$select=id,displayName,webUrl`;
+  const encodedSiteId = encodeURIComponent(SHAREPOINT_SITE_ID);
+  const siteEndpoint = `${GRAPH_ROOT}/sites/${encodedSiteId}?$select=id,displayName,webUrl`;
   console.log("Graph site endpoint requested:", siteEndpoint);
 
   try {
@@ -1043,40 +1016,12 @@ async function resolveSharePointSite(token) {
 
 async function resolveFoiaList(token, siteId) {
   const encodedSiteId = encodeURIComponent(siteId);
-  let nextUrl = `${GRAPH_ROOT}/sites/${encodedSiteId}/lists?$select=id,displayName,name,webUrl`;
-  const allLists = [];
+  const encodedListId = encodeURIComponent(SHAREPOINT_LIST_ID);
+  const listEndpoint = `${GRAPH_ROOT}/sites/${encodedSiteId}/lists/${encodedListId}?$select=id,displayName,name,webUrl`;
 
   try {
-    while (nextUrl) {
-      const response = await graphFetch(token, nextUrl);
-      allLists.push(...(response.data?.value || []));
-      nextUrl = response.data?.["@odata.nextLink"] || null;
-    }
-
-    console.log("Number of lists returned:", allLists.length);
-    console.table(
-      allLists.map((list) => ({
-        id: list.id || "",
-        displayName: list.displayName || "",
-        name: list.name || "",
-        webUrl: list.webUrl || ""
-      }))
-    );
-
-    const normalizedPathTarget = normalizeListUrl(SHAREPOINT_FOIA_LIST_PATH);
-    const resolvedByUrl = allLists.find((list) => normalizeListUrl(list.webUrl).includes(normalizedPathTarget));
-
-    const fallbackNames = new Set(SHAREPOINT_FOIA_LIST_NAME_FALLBACKS.map((name) => name.toLowerCase()));
-    const resolvedByName = allLists.find((list) => {
-      const displayName = String(list.displayName || "").trim().toLowerCase();
-      return fallbackNames.has(displayName);
-    });
-
-    const resolved = resolvedByUrl || resolvedByName;
-
-    if (!resolved) {
-      throw new Error("Unable to locate procurement list by URL or fallback display names.");
-    }
+    const response = await graphFetch(token, listEndpoint);
+    const resolved = response.data || {};
 
     console.log("Resolved list:", {
       id: resolved.id || "",
@@ -1091,51 +1036,6 @@ async function resolveFoiaList(token, siteId) {
       "SharePoint site connected, but the procurement list could not be located.",
       error
     );
-  }
-}
-
-// TEMPORARY INTEGRATION DIAGNOSTICS: resolves the approved ISP Procurement site/list.
-// This can be removed after the SharePoint Site ID and List ID are confirmed.
-async function runTemporaryIntegrationDiagnostics() {
-  try {
-    const token = await acquireGraphAccessToken();
-    console.info("Temporary integration diagnostics: Microsoft Graph token acquired");
-
-    const siteEndpoint = `${GRAPH_ROOT}/sites/${TEMP_DIAGNOSTIC_SHAREPOINT_HOSTNAME}:${encodeURI(TEMP_DIAGNOSTIC_SHAREPOINT_SITE_PATH)}?$select=id,displayName,webUrl`;
-    console.info("Temporary integration diagnostics: resolving ISP Procurement SharePoint site", {
-      hostname: TEMP_DIAGNOSTIC_SHAREPOINT_HOSTNAME,
-      sitePath: TEMP_DIAGNOSTIC_SHAREPOINT_SITE_PATH
-    });
-
-    const siteResponse = await graphFetch(token, siteEndpoint);
-    const site = siteResponse.data || {};
-
-    if (!site.id) {
-      throw new Error("ISP Procurement SharePoint site response was missing a site id.");
-    }
-
-    const encodedSiteId = encodeURIComponent(site.id);
-    let nextUrl = `${GRAPH_ROOT}/sites/${encodedSiteId}/lists?$select=id,displayName,name,webUrl`;
-    const lists = [];
-
-    while (nextUrl) {
-      const listResponse = await graphFetch(token, nextUrl);
-      lists.push(...(listResponse.data?.value || []));
-      nextUrl = listResponse.data?.["@odata.nextLink"] || null;
-    }
-
-    const list = lists.find((candidate) => candidate.displayName === TEMP_DIAGNOSTIC_SHAREPOINT_LIST_DISPLAY_NAME);
-
-    if (!list) {
-      throw new Error(`ISP Procurement SharePoint list not found: ${TEMP_DIAGNOSTIC_SHAREPOINT_LIST_DISPLAY_NAME}`);
-    }
-
-    console.info("SHAREPOINT SITE ID:", site.id || "");
-    console.info("SHAREPOINT LIST ID:", list.id || "");
-    console.info("SHAREPOINT SITE URL:", site.webUrl || "");
-    console.info("SHAREPOINT LIST NAME:", list.displayName || "");
-  } catch (error) {
-    console.error("Temporary integration diagnostics: ISP Procurement SharePoint discovery failed", error);
   }
 }
 
@@ -2151,11 +2051,6 @@ function isAccessDeniedError(error) {
 }
 
 async function handleSignOutClick() {
-  if (isDevelopmentPreviewEnabled()) {
-    setAuthControlsEnabled({ loginEnabled: false, refreshEnabled: true, signOutEnabled: false });
-    return;
-  }
-
   stopLiveRefreshSchedule();
   setAuthControlsEnabled({ loginEnabled: false, refreshEnabled: false, signOutEnabled: false });
   clearDashboardData({ preserveFilters: false, render: true });
