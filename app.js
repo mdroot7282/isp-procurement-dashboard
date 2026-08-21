@@ -287,8 +287,12 @@ async function initialize() {
   hydrateInitialFiltersFromUrl();
   attachCoreEventListeners();
   initializeAnalyticsPanelSync();
-  clearDashboardData({ preserveFilters: true, render: true });
-  setAppView("login");
+  clearDashboardData({ preserveFilters: true, render: false });
+  setAppView("loading", {
+    heading: "Authenticating...",
+    primaryMessage: "",
+    secondaryMessage: "Verifying your Microsoft session before loading the procurement dashboard."
+  });
   setDevelopmentPreviewBannerVisibility(false);
   setAuthControlsEnabled({ loginEnabled: false, refreshEnabled: false, signOutEnabled: false });
   renderDiagnostics();
@@ -538,11 +542,6 @@ async function initializeMsal() {
 }
 
 async function startApplication() {
-  if (isDevelopmentPreviewEnabled()) {
-    startDevelopmentPreview();
-    return;
-  }
-
   await initializeMsal();
 
   let redirectResult = null;
@@ -562,11 +561,10 @@ async function startApplication() {
 
   const account = msalInstance.getActiveAccount() || msalInstance.getAllAccounts()[0];
   if (!account) {
-    state.diagnostics.authStatus = "Ready to sign in";
+    state.diagnostics.authStatus = "Starting Microsoft sign-in";
     state.diagnostics.signedInUser = "N/A";
     renderDiagnostics();
-    setAuthControlsEnabled({ loginEnabled: true, refreshEnabled: false, signOutEnabled: false });
-    setAppView("login");
+    await handleSignInClick();
     return;
   }
 
@@ -576,6 +574,11 @@ async function startApplication() {
   });
   updateAuthDiagnostics(account, "Signed in");
   setAuthControlsEnabled({ loginEnabled: false, refreshEnabled: true, signOutEnabled: true });
+
+  if (isDevelopmentPreviewEnabled()) {
+    startDevelopmentPreview();
+    return;
+  }
 
   setAppView("loading");
   const loaded = await refreshLiveData({ reason: "startup", showBusyState: false });
