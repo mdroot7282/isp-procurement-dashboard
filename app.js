@@ -73,6 +73,7 @@ const LIVE_REFRESH_INTERVAL_MS = 5 * 60 * 1000;
 const SHAREPOINT_LOAD_TIMEOUT_MS = 45 * 1000;
 const SHAREPOINT_SITE_ID = "ilgov.sharepoint.com,ce704da6-6d94-4156-a828-4553989618f1,56820fe1-3a1b-476e-8632-8484ef007e9f";
 const SHAREPOINT_LIST_ID = "249135c6-410d-4305-934e-09fa25cf0f45";
+const SHAREPOINT_STATUS_FALLBACK_INTERNAL_NAME = "In_x0020_Progress_x0020__x002f__";
 const AUTH_REDIRECT_PENDING_KEY = "authenticationRedirectPending";
 const GRAPH_RETRYABLE_STATUS = new Set([429, 500, 502, 503, 504]);
 const GRAPH_MAX_RETRIES = 2;
@@ -1095,11 +1096,17 @@ function getLiveLoadFailureMessage(error) {
 function mapGraphItemToRecord(item, fieldMap) {
   const fields = item?.fields || {};
   const foiaNumber = normalizeGraphFieldText(fields.Title) || "Not Assigned";
-  const statusFromField = readMappedChoice(fields, fieldMap.status);
-  const status = statusFromField || "Unknown";
+  const primaryStatusValue = readMappedChoice(fields, fieldMap.status);
+  const fallbackStatusValue = primaryStatusValue ? "" : readMappedChoice(fields, SHAREPOINT_STATUS_FALLBACK_INTERNAL_NAME);
+  const status = primaryStatusValue || fallbackStatusValue || "Unknown";
 
-  if (!statusFromField) {
+  if (status === "Unknown") {
     warnOnce("status-mapping-missing-value", "Status field mapping returned no value for one or more records. Status mapping may need attention.");
+    console.warn("Live SharePoint status still resolved to Unknown", {
+      requestTitle: readMappedText(fields, fieldMap.subjectName) || foiaNumber,
+      ProcurementStatusQuick: readMappedValue(fields, fieldMap.status),
+      In_x0020_Progress_x0020__x002f__: readMappedValue(fields, SHAREPOINT_STATUS_FALLBACK_INTERNAL_NAME)
+    });
   }
 
   const workUnits = getWorkUnits({
