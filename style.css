@@ -935,69 +935,77 @@ body.dark .diagnostics-admin-panel {
 .foia-table-wrap {
   height: 100%;
   overflow-y: auto;
-  overflow-x: hidden;
+  overflow-x: auto;
 }
 
 .request-panel-body {
-  overflow: hidden;
+  overflow: auto;
 }
 
 .foia-table-wrap table {
-  table-layout: fixed;
+  table-layout: auto;
+  min-width: 1320px;
   width: 100%;
 }
 
 .foia-table-wrap th,
 .foia-table-wrap td {
-  min-width: 0;
+  overflow-wrap: normal;
+  word-break: normal;
   overflow: hidden;
   vertical-align: middle;
 }
 
 .foia-table-wrap th {
-  white-space: normal;
-  overflow-wrap: anywhere;
-  word-break: break-word;
+  white-space: nowrap;
 }
 
 .foia-table-wrap th:nth-child(1),
 .foia-table-wrap td:nth-child(1) {
-  width: 24%;
+  min-width: 300px;
+  width: 28%;
 }
 
 .foia-table-wrap th:nth-child(2),
 .foia-table-wrap td:nth-child(2) {
-  width: 14%;
+  min-width: 150px;
+  width: 12%;
 }
 
 .foia-table-wrap th:nth-child(3),
 .foia-table-wrap td:nth-child(3) {
-  width: 14%;
+  min-width: 210px;
+  width: 17%;
 }
 
 .foia-table-wrap th:nth-child(4),
 .foia-table-wrap td:nth-child(4) {
-  width: 14%;
+  min-width: 170px;
+  width: 13%;
 }
 
 .foia-table-wrap th:nth-child(5),
 .foia-table-wrap td:nth-child(5) {
+  min-width: 125px;
   width: 10%;
 }
 
 .foia-table-wrap th:nth-child(6),
 .foia-table-wrap td:nth-child(6) {
-  width: 10%;
+  min-width: 120px;
+  width: 9%;
 }
 
 .foia-table-wrap th:nth-child(7),
 .foia-table-wrap td:nth-child(7) {
-  width: 10%;
+  min-width: 180px;
+  width: 14%;
 }
 
 .foia-table-wrap th:nth-child(8),
 .foia-table-wrap td:nth-child(8) {
-  width: 8%;
+  min-width: 130px;
+  width: 10%;
 }
 
 .foia-table-wrap td:nth-child(2) {
@@ -1019,8 +1027,8 @@ body.dark .diagnostics-admin-panel {
 .foia-table-wrap td:nth-child(6),
 .foia-table-wrap td:nth-child(7),
 .foia-table-wrap td:nth-child(8) {
-  overflow-wrap: anywhere;
-  word-break: break-word;
+  overflow-wrap: normal;
+  word-break: normal;
 }
 
 .foia-table-wrap th:nth-child(5),
@@ -1031,9 +1039,8 @@ body.dark .diagnostics-admin-panel {
 }
 
 .foia-table-wrap th:nth-child(8) {
-  min-width: 92px;
   text-align: right;
-  white-space: normal;
+  white-space: nowrap;
   word-break: normal;
   overflow-wrap: normal;
   line-height: 1.15;
@@ -1041,14 +1048,15 @@ body.dark .diagnostics-admin-panel {
 
 .foia-table-wrap td:nth-child(8) {
   text-align: right;
+  white-space: nowrap;
 }
 
 .foia-table-wrap .status-chip {
   display: inline-block;
   max-width: 100%;
   white-space: normal;
-  overflow-wrap: anywhere;
-  word-break: break-word;
+  overflow-wrap: normal;
+  word-break: normal;
   line-height: 1.2;
 }
 

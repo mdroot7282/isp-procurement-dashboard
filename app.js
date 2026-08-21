@@ -766,6 +766,7 @@ async function loadLiveSharePointData() {
 
   const items = await fetchAllListItems(token, site.id, list.id);
   console.log("Number of list items returned:", items.length);
+  logLiveSharePointFieldMappingDiagnostic(items, fieldMap);
   items.slice(0, 3).forEach((item) => {
     console.log("SharePoint field keys:", Object.keys(item?.fields || {}));
   });
@@ -1500,6 +1501,23 @@ function readMappedValue(fields, internalName) {
     return undefined;
   }
   return fields?.[internalName];
+}
+
+function logLiveSharePointFieldMappingDiagnostic(items, fieldMap) {
+  const sampleFields = items.find((item) => item?.fields)?.fields || null;
+  if (!sampleFields) {
+    console.warn("Live SharePoint field mapping diagnostic: no item fields were returned to inspect.");
+    return;
+  }
+
+  console.info("Live SharePoint field mapping diagnostic: complete fields object for one list item follows.");
+  console.log(sampleFields);
+  console.info("Live SharePoint field mapping diagnostic: current mapped field values", {
+    requestingWorkUnitInternalName: fieldMap.workUnit || "(unmapped)",
+    requestingWorkUnitValue: readMappedValue(sampleFields, fieldMap.workUnit),
+    statusInternalName: fieldMap.status || "(unmapped)",
+    statusValue: readMappedValue(sampleFields, fieldMap.status)
+  });
 }
 
 function normalizeGraphFieldText(value) {
