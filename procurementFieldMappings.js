@@ -33,7 +33,7 @@
       },
       workUnit: {
         displayName: "Bureau/Section/Troop/Lab/Work Unit",
-        internalName: "TODO_WORK_UNIT",
+        internalName: "Bureau_x002f_Section_x002f_Troop",
         dataType: "choice",
         aliases: ["DCI WORK UNIT", "DCI Work Unit", "Work Unit"]
       },
@@ -99,7 +99,7 @@
       },
       status: {
         displayName: "Status (In Progress / Complete)",
-        internalName: "TODO_STATUS",
+        internalName: "ProcurementStatusQuick",
         dataType: "choice",
         aliases: ["STATUS", "Status"]
       },
