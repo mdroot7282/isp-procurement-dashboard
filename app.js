@@ -78,20 +78,22 @@ const AUTH_REDIRECT_PENDING_KEY = "authenticationRedirectPending";
 const GRAPH_RETRYABLE_STATUS = new Set([429, 500, 502, 503, 504]);
 const GRAPH_MAX_RETRIES = 2;
 const EXPORT_DATE_FORMAT = "mm/dd/yyyy";
+const EXPORT_CURRENCY_FORMAT = '"$"#,##0.00';
 const EXPORT_MAX_SHEET_NAME_LENGTH = 31;
 const EXPORT_INVALID_SHEET_CHARS = /[\\/?*\[\]:]/g;
 const EXPORT_BASE_COLUMNS = [
-  { key: "foiaNumber", label: "FOIA Number", maxWidth: 20 },
-  { key: "subject", label: "Subject", maxWidth: 54 },
-  { key: "requester", label: "Requester", maxWidth: 28 },
-  { key: "workUnit", label: "DCI Work Unit", maxWidth: 34 },
-  { key: "status", label: "Exact Status", maxWidth: 30 },
-  { key: "dateReceived", label: "Date Received", type: "date", maxWidth: 14 },
-  { key: "dateDciReceived", label: "Date DCI Received", type: "date", maxWidth: 14 },
-  { key: "dueDate", label: "Due Date", type: "date", maxWidth: 14 },
-  { key: "dateClosed", label: "Date Closed", type: "date", maxWidth: 14 },
-  { key: "daysToComplete", label: "Days to Complete", maxWidth: 18 },
-  { key: "assignedTo", label: "Assigned To", maxWidth: 24 },
+  { key: "procurementNumber", label: "Procurement Number", maxWidth: 22 },
+  { key: "requestTitle", label: "Request Title", maxWidth: 54 },
+  { key: "requestingDivision", label: "Requesting Division", maxWidth: 28 },
+  { key: "workUnit", label: "Work Unit", maxWidth: 34 },
+  { key: "assignedLiaison", label: "Assigned Liaison", maxWidth: 24 },
+  { key: "submissionDate", label: "Submission Date", type: "date", maxWidth: 16 },
+  { key: "needByDate", label: "Need By Date", type: "date", maxWidth: 14 },
+  { key: "status", label: "Procurement Status", maxWidth: 30 },
+  { key: "fiscalYear", label: "Fiscal Year", maxWidth: 12 },
+  { key: "amount", label: "Amount", type: "currency", maxWidth: 16 },
+  { key: "dateCompleted", label: "Date Completed", type: "date", maxWidth: 16 },
+  { key: "daysToComplete", label: "Days to Complete / In Progress", maxWidth: 28 },
   { key: "notes", label: "Notes", maxWidth: 58 }
 ];
 const EXPORT_HEADER_STYLE = {
@@ -4019,17 +4021,18 @@ function getDaysToCompleteForExport(record) {
 
 function getExportRows(records) {
   return records.map((record) => ({
-    foiaNumber: String(record.request_id || "").trim(),
-    subject: String(record.subject || "").trim(),
-    requester: String(record.requester || "").trim(),
+    procurementNumber: String(record.requisitionNumber || "").trim(),
+    requestTitle: String(record.requestTitle || "").trim(),
+    requestingDivision: String(record.division || "").trim(),
     workUnit: getWorkUnitDisplay(record),
+    assignedLiaison: String(record.assignedLiaison || "").trim(),
+    submissionDate: formatExportDate(record.submissionDate),
+    needByDate: formatExportDate(record.needByDate),
     status: String(record.status || "").trim(),
-    dateReceived: formatExportDate(record.date_stamped || record.created_date),
-    dateDciReceived: formatExportDate(record.received_date),
-    dueDate: formatExportDate(record.due_date),
-    dateClosed: formatExportDate(getOperationalCloseDate(record) || record.closed_date),
+    fiscalYear: String(record.fiscalYear || "").trim(),
+    amount: record.amount ? Number(record.amount) : "",
+    dateCompleted: formatExportDate(getOperationalCloseDate(record) || record.dateClosed),
     daysToComplete: getDaysToCompleteForExport(record),
-    assignedTo: String(record.assigned_to || "").trim(),
     notes: String(record.notes || "").trim()
   }));
 }
@@ -4109,6 +4112,8 @@ function applyWorksheetFormatting(worksheet, rows, columns) {
 
       if (column.type === "date" && cell.v) {
         cell.z = EXPORT_DATE_FORMAT;
+      } else if (column.type === "currency" && typeof cell.v === "number") {
+        cell.z = EXPORT_CURRENCY_FORMAT;
       }
 
       if (isAltRow) {
@@ -4137,13 +4142,13 @@ function exportCurrentView() {
   const dateStamp = getExportDateStamp();
   const workbook = window.XLSX.utils.book_new();
   const usedSheetNames = new Set();
-  const { worksheet, worksheetName } = createDataWorksheet(state.filteredRecords, "Filtered Requests", usedSheetNames);
+  const { worksheet, worksheetName } = createDataWorksheet(state.filteredRecords, "Filtered Procurements", usedSheetNames);
 
   window.XLSX.utils.book_append_sheet(workbook, worksheet, worksheetName);
 
   const workUnitLabel = sanitizeFilenameSegment(getActiveWorkUnitFilenameLabel());
   const suffix = workUnitLabel ? `_${workUnitLabel}` : "";
-  const filename = `DCI_FOIA_Filtered_View_${dateStamp}${suffix}.xlsx`;
+  const filename = `ISP_Procurement_Dashboard_${dateStamp}${suffix}.xlsx`;
   downloadWorkbook(workbook, filename);
 
   return {
@@ -4156,11 +4161,11 @@ function exportAllRequests() {
   const dateStamp = getExportDateStamp();
   const workbook = window.XLSX.utils.book_new();
   const usedSheetNames = new Set();
-  const { worksheet, worksheetName } = createDataWorksheet(state.records, "All Requests", usedSheetNames);
+  const { worksheet, worksheetName } = createDataWorksheet(state.records, "All Procurements", usedSheetNames);
 
   window.XLSX.utils.book_append_sheet(workbook, worksheet, worksheetName);
 
-  const filename = `DCI_FOIA_All_Requests_${dateStamp}.xlsx`;
+  const filename = `ISP_Procurement_Dashboard_All_Requests_${dateStamp}.xlsx`;
   downloadWorkbook(workbook, filename);
 
   return {
@@ -4211,8 +4216,6 @@ function buildWorkUnitExportSummaryRows(workUnitAssignmentMap) {
     const closedCount = unitRecords.filter((record) => isOperationallyClosed(record)).length;
     const openCount = unitRecords.length - closedCount;
     const overdueCount = unitRecords.filter((record) => isOverdue(record)).length;
-    const pendingRedactionsCount = countPendingRedactions(unitRecords);
-    const avgDaysToReceive = calculateAverageDaysToReceive(unitRecords).averageDays;
     const avgDaysInProgress = calculateAverageDaysInProgress(unitRecords);
 
     return {
@@ -4221,8 +4224,6 @@ function buildWorkUnitExportSummaryRows(workUnitAssignmentMap) {
       openRequests: openCount,
       closedRequests: closedCount,
       overdueRequests: overdueCount,
-      pendingRedactions: pendingRedactionsCount,
-      averageDaysToReceive: avgDaysToReceive,
       averageDaysInProgress: avgDaysInProgress
     };
   });
@@ -4238,15 +4239,13 @@ function exportByWorkUnit() {
   const summaryColumns = [
     { key: "workUnit", label: "Work Unit", maxWidth: 34 },
     { key: "totalRequests", label: "Total Requests", maxWidth: 16 },
-    { key: "openRequests", label: "Open Requests", maxWidth: 16 },
-    { key: "closedRequests", label: "Closed Requests", maxWidth: 16 },
+    { key: "openRequests", label: "Active Requests", maxWidth: 16 },
+    { key: "closedRequests", label: "Completed Requests", maxWidth: 18 },
     { key: "overdueRequests", label: "Overdue Requests", maxWidth: 16 },
-    { key: "pendingRedactions", label: "Pending Redactions", maxWidth: 18 },
-    { key: "averageDaysToReceive", label: "Average Days to Receive", maxWidth: 24 },
     { key: "averageDaysInProgress", label: "Average Days in Progress", maxWidth: 24 }
   ];
 
-  const summarySheet = createWorksheetFromRows(summaryRows, summaryColumns, "Summary", usedSheetNames);
+  const summarySheet = createWorksheetFromRows(summaryRows, summaryColumns, "Work Unit Summary", usedSheetNames);
   window.XLSX.utils.book_append_sheet(workbook, summarySheet.worksheet, summarySheet.worksheetName);
 
   const unassignedLabel = "Unassigned";
@@ -4260,7 +4259,7 @@ function exportByWorkUnit() {
     window.XLSX.utils.book_append_sheet(workbook, worksheet, worksheetName);
   });
 
-  const filename = `DCI_FOIA_By_Work_Unit_${dateStamp}.xlsx`;
+  const filename = `ISP_Procurement_Dashboard_By_Work_Unit_${dateStamp}.xlsx`;
   downloadWorkbook(workbook, filename);
 
   return {
@@ -4279,18 +4278,18 @@ function exportExecutiveSummary() {
     { metric: "Report Title", value: "ISP Procurement Dashboard" },
     { metric: "Export Date and Time", value: new Date().toLocaleString("en-US") },
     { metric: "Active Dashboard Filter", value: buildFilterSummaryText() },
-    { metric: "1. NEW", value: kpiSnapshot.statusCounts[0] },
-    { metric: "2. IN PROGRESS", value: kpiSnapshot.statusCounts[1] },
-    { metric: "Pending Redactions", value: kpiSnapshot.pendingRedactionsCount },
-    { metric: "DCI Completed", value: kpiSnapshot.operationallyClosedCount },
+    { metric: "Active Requests", value: kpiSnapshot.recordsInOpenStagesCount },
+    { metric: "Submitted", value: kpiSnapshot.statusCountMap.get("submitted") || 0 },
+    { metric: "Pending Liaison Review", value: kpiSnapshot.statusCountMap.get("pending liaison review") || 0 },
+    { metric: "Awaiting Information", value: kpiSnapshot.statusCountMap.get("awaiting information") || 0 },
+    { metric: "Completed Requests", value: kpiSnapshot.operationallyClosedCount },
     { metric: "Due in 10 Days", value: kpiSnapshot.due10Count },
     { metric: "Due in 5 Days", value: kpiSnapshot.due5Count },
     { metric: "Due Today", value: kpiSnapshot.dueTodayCount },
-    { metric: "Overdue", value: kpiSnapshot.overdueCount },
-    { metric: "Average Days to Receive", value: kpiSnapshot.avgDaysToReceive.averageDays },
+    { metric: "Overdue Requests", value: kpiSnapshot.overdueCount },
     { metric: "Average Days in Progress", value: kpiSnapshot.avgDaysInProgress },
-    { metric: "Opened This Month", value: kpiSnapshot.receivedThisMonth },
-    { metric: "Closed This Month", value: kpiSnapshot.completedThisMonth }
+    { metric: "Submitted This Month", value: kpiSnapshot.receivedThisMonth },
+    { metric: "Completed This Month", value: kpiSnapshot.completedThisMonth }
   ];
 
   const executiveColumns = [
@@ -4311,37 +4310,38 @@ function exportExecutiveSummary() {
     monthScopeRecords,
     monthReference,
     unitsInScope
-  }).map((row) => ({
-    workUnit: row.workUnit,
-    newCount: row.statusCounts[0],
-    inProgressCount: row.statusCounts[1],
-    pendingRedactions: row.pendingRedactionsCount,
-    unitResponded: row.statusCounts[3],
-    completed: row.closedTotal,
-    due10: row.due10,
-    due5: row.due5,
-    dueToday: row.dueToday,
-    overdue: row.overdue,
-    avgDays: row.avgDays,
-    openedThisMonth: row.receivedThisMonth,
-    closedThisMonth: row.completedThisMonth,
-    total: row.total
-  }));
+  }).map((row) => {
+    const unitRecords = state.scopedRecords.filter((record) => recordHasWorkUnit(record, row.workUnit));
+    return {
+      workUnit: row.workUnit,
+      submitted: unitRecords.filter((record) => statusEquals(record.status, "Submitted")).length,
+      pendingLiaisonReview: unitRecords.filter((record) => statusEquals(record.status, "Pending Liaison Review")).length,
+      awaitingInformation: unitRecords.filter((record) => statusEquals(record.status, "Awaiting Information")).length,
+      completed: row.closedTotal,
+      due10: row.due10,
+      due5: row.due5,
+      dueToday: row.dueToday,
+      overdue: row.overdue,
+      avgDays: row.avgDays,
+      submittedThisMonth: row.receivedThisMonth,
+      completedThisMonth: row.completedThisMonth,
+      total: row.total
+    };
+  });
 
   const workUnitColumns = [
-    { key: "workUnit", label: "DCI Work Unit", maxWidth: 34 },
-    { key: "newCount", label: "New", maxWidth: 12 },
-    { key: "inProgressCount", label: "In Progress", maxWidth: 14 },
-    { key: "pendingRedactions", label: "Pending Redactions", maxWidth: 18 },
-    { key: "unitResponded", label: "Unit Responded", maxWidth: 15 },
+    { key: "workUnit", label: "Work Unit", maxWidth: 34 },
+    { key: "submitted", label: "Submitted", maxWidth: 12 },
+    { key: "pendingLiaisonReview", label: "Pending Liaison Review", maxWidth: 24 },
+    { key: "awaitingInformation", label: "Awaiting Information", maxWidth: 22 },
     { key: "completed", label: "Completed", maxWidth: 12 },
     { key: "due10", label: "Due 10", maxWidth: 10 },
     { key: "due5", label: "Due 5", maxWidth: 10 },
     { key: "dueToday", label: "Due Today", maxWidth: 12 },
     { key: "overdue", label: "Overdue", maxWidth: 10 },
     { key: "avgDays", label: "Avg Days", maxWidth: 12 },
-    { key: "openedThisMonth", label: "Opened This Month", maxWidth: 18 },
-    { key: "closedThisMonth", label: "Closed This Month", maxWidth: 18 },
+    { key: "submittedThisMonth", label: "Submitted This Month", maxWidth: 22 },
+    { key: "completedThisMonth", label: "Completed This Month", maxWidth: 22 },
     { key: "total", label: "Total", maxWidth: 10 }
   ];
 
@@ -4350,15 +4350,15 @@ function exportExecutiveSummary() {
 
   const trendRows = buildTrendRows().map((row) => ({
     period: row.label,
-    opened: row.received,
-    closed: row.completed
+    submitted: row.received,
+    completed: row.completed
   }));
   const trendColumns = [
     { key: "period", label: "Period", maxWidth: 16 },
-    { key: "opened", label: "Opened", maxWidth: 12 },
-    { key: "closed", label: "Closed", maxWidth: 12 }
+    { key: "submitted", label: "Submitted", maxWidth: 12 },
+    { key: "completed", label: "Completed", maxWidth: 12 }
   ];
-  const trendSheet = createWorksheetFromRows(trendRows, trendColumns, "Opened vs Closed", usedSheetNames);
+  const trendSheet = createWorksheetFromRows(trendRows, trendColumns, "Submitted vs Completed", usedSheetNames);
   window.XLSX.utils.book_append_sheet(workbook, trendSheet.worksheet, trendSheet.worksheetName);
 
   const overdueRecords = state.scopedRecords.filter((record) => isOverdue(record));
@@ -4375,16 +4375,12 @@ function exportExecutiveSummary() {
   const upcomingSheet = createDataWorksheet(upcomingRecords, "Upcoming Deadlines", usedSheetNames);
   window.XLSX.utils.book_append_sheet(workbook, upcomingSheet.worksheet, upcomingSheet.worksheetName);
 
-  const pendingRedactionsRecords = state.scopedRecords.filter((record) => isPendingRedactions(record));
-  const pendingRedactionsSheet = createDataWorksheet(pendingRedactionsRecords, "Pending Redactions", usedSheetNames);
-  window.XLSX.utils.book_append_sheet(workbook, pendingRedactionsSheet.worksheet, pendingRedactionsSheet.worksheetName);
-
-  const filename = `DCI_FOIA_Executive_Summary_${dateStamp}.xlsx`;
+  const filename = `ISP_Procurement_Dashboard_Executive_Summary_${dateStamp}.xlsx`;
   downloadWorkbook(workbook, filename);
 
   return {
     filename,
-    worksheetCount: 6
+    worksheetCount: 5
   };
 }
 
