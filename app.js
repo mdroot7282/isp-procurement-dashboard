@@ -220,6 +220,7 @@ async function refresh() {
       updateFilters();
       render();
       setView("dashboard");
+      fitCurrency();
       if (!state.timer) state.timer = setInterval(() => { void refresh(); }, refreshInterval);
     } catch (error) {
       if (!state.account) return;
@@ -337,6 +338,7 @@ function render() {
   elements.kpiOverdue.textContent = String(metrics.overdue);
   elements.kpiDue5.textContent = currency(metrics.amount);
   elements.kpiDue5.title = currency(metrics.amount);
+  fitCurrency();
   elements.kpiAvgDaysInProgress.textContent = metrics.averageDaysOpen.toLocaleString("en-US", { maximumFractionDigits: 2 });
   elements.kpiScopeSummary.textContent = `Showing ${metrics.total} requests across current procurement filters.`;
   renderChart(elements.divisionChartList, state.filtered, (record) => record.divisions);
@@ -364,19 +366,23 @@ function renderChart(target, records, select) {
 
 function trendRows(records) {
   const counts = new Map();
-  records.forEach((record) => {
+  const uniqueRecords = new Map(records.map((record) => [record.id, record]));
+  uniqueRecords.forEach((record) => {
     if (record.submissionDay) {
       const month = record.submissionDay.slice(0, 7);
-      counts.set(month, (counts.get(month) || 0) + 1);
+      if (!counts.has(month)) counts.set(month, { month, submitted: 0, completed: 0 });
+      const row = counts.get(month);
+      row.submitted += 1;
+      if (record.progress === "Complete") row.completed += 1;
     }
   });
-  return [...counts].sort((a, b) => a[0].localeCompare(b[0])).map(([month, count]) => ({ month, submitted: count, completed: "N/A" }));
+  return [...counts.values()].sort((a, b) => a.month.localeCompare(b.month));
 }
 
 function renderTrend() {
   const rows = trendRows(state.filtered);
   elements.trendTableBody.innerHTML = rows.length
-    ? rows.map((row) => `<tr><td>${escapeHtml(row.month)}</td><td>${row.submitted}</td><td>N/A</td></tr>`).join("")
+    ? rows.map((row) => `<tr><td>${escapeHtml(row.month)}</td><td>${row.submitted}</td><td>${row.completed}</td></tr>`).join("")
     : '<tr><td colspan="3">No trend data available for current filters.</td></tr>';
 }
 
@@ -384,6 +390,17 @@ function currency(value) {
   return value === null ? "" : value.toLocaleString("en-US", {
     style: "currency", currency: "USD", minimumFractionDigits: 2, maximumFractionDigits: 2
   });
+}
+
+function fitCurrency() {
+  const element = elements.kpiDue5;
+  element.style.fontSize = "";
+  element.style.whiteSpace = "";
+  const width = element.clientWidth;
+  if (!width || element.scrollWidth <= width) return;
+  const baseSize = parseFloat(window.getComputedStyle(element).fontSize);
+  element.style.fontSize = `${Math.max(12, baseSize * width / element.scrollWidth * 0.98)}px`;
+  if (element.scrollWidth > width) element.style.whiteSpace = "normal";
 }
 
 function renderTable() {
@@ -428,6 +445,9 @@ function renderDetail() {
 }
 
 function attachEvents() {
+  if (window.ResizeObserver) new window.ResizeObserver(fitCurrency).observe(elements.kpiDue5);
+  window.addEventListener("resize", fitCurrency);
+  if (document.fonts) document.fonts.ready.then(fitCurrency);
   const actions = { signin: signIn, continue: continueSignIn, retry: refresh, signout: signOut };
   [elements.loginSignInButton, elements.authSecondaryButton].forEach((button) => button.addEventListener("click", () => {
     if (actions[button.dataset.action]) void actions[button.dataset.action]();

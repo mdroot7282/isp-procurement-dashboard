@@ -23,8 +23,9 @@ from being displayed. See `procurementFieldMappings.js` and
   procurement status choices. Total amount sums numeric values only.
 - Average days open uses calendar days since submission for in-progress
   requests with valid submission dates; it displays zero if none qualify.
-  Monthly completion counts display `N/A` because the list does not provide
-  a verified completion date.
+- Monthly submitted and completed counts are grouped by submission date.
+  Completed counts reflect each request's current progress choice, not a
+  completion date.
 - Search and filters affect the displayed view; Export All Requests uses all
   items returned by Graph for the signed-in user.
 

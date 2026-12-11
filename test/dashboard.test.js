@@ -23,6 +23,12 @@ function dashboard({ signedIn = true, badSite = false, denied = false } = {}) {
       this.listeners = {};
       this.innerHTML = "";
       this.textContent = "";
+      this.clientWidth = 220;
+    }
+    get scrollWidth() {
+      const fontSize = parseFloat(this.style.fontSize) || 28;
+      const contentWidth = Math.ceil(this.textContent.length * fontSize * 0.6);
+      return this.style.whiteSpace === "normal" ? Math.min(contentWidth, this.clientWidth) : Math.max(contentWidth, this.clientWidth);
     }
     addEventListener(name, callback) { this.listeners[name] = callback; }
     setAttribute() {}
@@ -43,6 +49,7 @@ function dashboard({ signedIn = true, badSite = false, denied = false } = {}) {
   const loginCalls = [];
   const tokenCalls = [];
   const downloads = [];
+  let resizeObserver;
   const site = { id: "ilgov.sharepoint.com,ce704da6-6d94-4156-a828-4553989618f1,56820fe1-3a1b-476e-8632-8484ef007e9f", webUrl: badSite ? "https://ilgov.sharepoint.com/teams/Other" : "https://ilgov.sharepoint.com/teams/ISP-Procurement" };
   const list = { id: "249135c6-410d-4305-934e-09fa25cf0f45", displayName: "ISP Procurement Form Tracker", webUrl: "https://ilgov.sharepoint.com/teams/ISP-Procurement/Lists/ISP%20Procurement%20Form%20Tracker" };
   const items = [
@@ -64,6 +71,11 @@ function dashboard({ signedIn = true, badSite = false, denied = false } = {}) {
     msal: { PublicClientApplication: Msal },
     location: { search: "", pathname: "/", hash: "" }, history,
     addEventListener() {}, removeEventListener() {}, innerHeight: 768,
+    getComputedStyle: () => ({ fontSize: "28px" }),
+    ResizeObserver: class {
+      constructor(callback) { resizeObserver = callback; }
+      observe() {}
+    },
     XLSX: {
       utils: {
         book_new: () => ({ sheets: [] }),
@@ -98,7 +110,7 @@ function dashboard({ signedIn = true, badSite = false, denied = false } = {}) {
   const app = fs.readFileSync(require.resolve("../app.js"), "utf8").replace("\ninitialize();", "\n");
   vm.runInContext(`${app}
     globalThis.dashboardTest = { initialize, render, state, exportData, signOut };`, context);
-  return { api: context.dashboardTest, nodes, calls, tokenCalls, loginCalls, config, window, downloads };
+  return { api: context.dashboardTest, nodes, calls, tokenCalls, loginCalls, config, window, downloads, resize: () => resizeObserver() };
 }
 
 test("existing MSAL sign-in and delegated data retrieval render independent source fields", async () => {
@@ -169,6 +181,61 @@ test("average days open and empty KPI counts follow the current filters", async 
     assert.equal(app.nodes.get(id).textContent, "0");
   }
   assert.equal(app.nodes.get("kpiDue5").textContent, "$0.00");
+});
+
+test("currency card fits filtered amounts and resizes without truncating", async () => {
+  const app = dashboard();
+  await app.api.initialize();
+  app.api.state.records[0].amount = 123456789.27;
+  app.api.state.records[1].amount = 0;
+  const currency = app.nodes.get("kpiDue5");
+  currency.clientWidth = 150;
+  app.api.render();
+  assert.equal(currency.textContent, "$123,456,789.27");
+  assert.ok(parseFloat(currency.style.fontSize) < 28);
+  assert.ok(currency.scrollWidth <= currency.clientWidth);
+  currency.clientWidth = 300;
+  app.resize();
+  assert.equal(currency.style.fontSize, "");
+  assert.ok(currency.scrollWidth <= currency.clientWidth);
+  currency.clientWidth = 50;
+  app.resize();
+  assert.equal(currency.style.whiteSpace, "normal");
+  assert.equal(currency.textContent, "$123,456,789.27");
+  currency.clientWidth = 150;
+  app.nodes.get("tableWorkUnitFilter").value = "Patrol";
+  app.nodes.get("statusFilter").value = "Pending Liaison";
+  app.api.render();
+  assert.equal(currency.textContent, "$0.00");
+  assert.equal(currency.style.fontSize, "");
+});
+
+test("monthly table and executive export use unique submissions and current completion status", async () => {
+  const app = dashboard();
+  await app.api.initialize();
+  const record = (id, division, submission, progress, modified) => model.mapItem({
+    id, fields: {
+      Division: division, Submission_x0020_Date: submission,
+      InProgress_x002f_Complete: progress, Modified: modified
+    }
+  });
+  const first = record("1", "Forensics", "2025-01-05T10:00:00Z", "Complete", "2025-06-01T10:00:00Z");
+  app.api.state.records = [
+    first, first,
+    record("2", "Patrol", "2025-01-08T10:00:00Z", "In Progress", "2025-07-01T10:00:00Z"),
+    record("3", "Patrol", "2025-02-01T10:00:00Z", "In Progress", ""),
+    record("4", "Patrol", "invalid", "Complete", "2025-02-01T10:00:00Z")
+  ];
+  app.api.render();
+  assert.equal(app.nodes.get("trendTableBody").innerHTML,
+    "<tr><td>2025-01</td><td>2</td><td>1</td></tr><tr><td>2025-02</td><td>1</td><td>0</td></tr>");
+  app.nodes.get("tableWorkUnitFilter").value = "Patrol";
+  app.api.render();
+  assert.equal(app.nodes.get("trendTableBody").innerHTML,
+    "<tr><td>2025-01</td><td>1</td><td>0</td></tr><tr><td>2025-02</td><td>1</td><td>0</td></tr>");
+  app.api.exportData("executive");
+  const rows = app.downloads[0].book.sheets.find((sheet) => sheet.name === "Submitted vs Completed").sheet.rows;
+  assert.equal(JSON.stringify(rows), JSON.stringify([["Period", "Submitted", "Completed"], ["2025-01", 1, 0], ["2025-02", 1, 0]]));
 });
 
 test("no account invokes the existing MSAL redirect without requesting Graph data", async () => {

@@ -473,8 +473,7 @@ body.dark .btn {
 .kpi-value-currency {
   font-size: clamp(1.22rem, 2vw, 1.8rem);
   white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  overflow-wrap: anywhere;
 }
 
 .kpi-alert .kpi-value {
@@ -870,6 +869,12 @@ body.dark .diagnostics-admin-panel {
   flex: 0 0 auto;
   height: auto;
   overflow: visible;
+}
+
+.monthly-trend-note {
+  margin: 0.65rem 0.88rem 0;
+  font-size: 0.74rem;
+  color: var(--muted);
 }
 
 .deadlines-panel,
