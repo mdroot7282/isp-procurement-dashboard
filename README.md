@@ -1,94 +1,44 @@
 # ISP Procurement Dashboard
 
-Illinois State Police Procurement Dashboard for tracking procurement requests.
+The dashboard uses the existing Microsoft Entra/MSAL configuration and reads
+the verified `ISP Procurement Form Tracker` through delegated Microsoft Graph
+access. It does not write to SharePoint or Power Automate.
 
-This dashboard uses Microsoft Graph authentication and connects to SharePoint to load live data.
+The source preflight verifies the site ID and URL, the list ID, name and URL,
+and the required internal column names before requesting any items. The
+dashboard follows Graph pagination and only requests fields used by its
+display or exports. A verification or retrieval error prevents partial data
+from being displayed. See `procurementFieldMappings.js` and
+`procurement-model.js` for the verified mappings and selected fields.
 
-## Files
+## Dashboard semantics
 
-- `index.html` - dashboard layout and UI containers
-- `style.css` - dashboard styling and theme
-- `app.js` - data loading, KPI calculations, table rendering, and interactions
-- `graph-config.js` - Graph auth configuration (access token or MSAL settings)
+- Each unique list item counts once. The progress choice `In Progress` counts
+  as active and `Complete` as completed, independently of procurement status.
+- Every selected procurement status and division is displayed and filterable;
+  division is not an authorization rule.
+- The overdue count uses only the exact `Overdue` choice. Days Left comes
+  directly from the calculated list field.
+- Missing values remain blank. KPI categories without a defined source,
+  average days open, and monthly completion counts display `N/A`; the list
+  does not provide a verified completion date.
+- Total amount displays `N/A` if any included amount is missing or invalid.
+- Search and filters affect the displayed view; Export All Requests uses all
+  items returned by Graph for the signed-in user.
 
-## Features
+Delegated retrieval depends on the signed-in user's existing SharePoint
+permissions; it cannot guarantee identical or complete datasets across users.
+The browser MSAL flow keeps user access tokens in the browser. The proposed
+future service identity is documented in [AZURE_BACKEND.md](./AZURE_BACKEND.md).
 
-- Header: ISP Procurement Dashboard
-- KPI cards for open requests, deadlines, completion, and timing metrics
-- Combined filters:
-  - Work Unit
-  - Status
-  - Time period and custom date range
-  - Search query
-- Work Unit summary with per-status counts and totals
-- Upcoming deadlines panel
-- Searchable procurement request table
-- Detail panel for selected request
-- Dark mode toggle
-- SharePoint list resolution by URL path match (`/Lists/DCI%20FOIA/`)
-- Full list item retrieval with Graph pagination (`@odata.nextLink`)
-
-## SharePoint / Graph Connection
-
-Configured target site:
-
-- `https://ilgov.sharepoint.com/teams/ISP.DCI.Commanders`
-
-Configured target list path:
-
-- `/Lists/DCI%20FOIA/`
-
-Configured list display-name fallbacks:
-
-- `DCI FOIA`
-- `DCI FOIA TRACKER`
-- `DCI FOIA Tracker`
-
-### 1) Configure authentication in `graph-config.js`
-
-Choose one method:
-
-- Set `accessToken` directly for quick testing.
-- Or set `clientId` and `tenantId` so MSAL can sign in and acquire a Graph token.
-
-Required Graph permission scope:
-
-- `Sites.Read.All`
-
-### 2) Start the dashboard
+## Validation and deployment
 
 ```bash
-python3 -m http.server 8080
+node --test test/*.test.js
 ```
 
-Open:
-
-- `http://localhost:8080`
-
-### 3) Verify SharePoint list resolution
-
-Open the browser console. On successful connection, the app logs:
-
-- resolved list `id`
-- resolved list `displayName`
-- resolved list `webUrl`
-
-The app resolves the site with Graph, enumerates all site lists, and selects the list whose `webUrl` contains `/Lists/DCI%20FOIA/` (preferred), with display name fallback matching the configured list names.
-
-After list resolution, the app retrieves all accessible list items from:
-
-- `/sites/{site-id}/lists/{list-id}/items?$expand=fields`
-
-It follows `@odata.nextLink` until every page is loaded, then applies dashboard filtering locally.
-
-## Run Locally
-
-Because the dashboard fetches JSON, run it from a local web server.
-
-```bash
-python3 -m http.server 8080
-```
-
-Then open:
-
-- `http://localhost:8080`
+Tests use mocked Microsoft Graph and MSAL responses. Before deployment, review
+the changes and test sign-in, metadata verification, multi-page retrieval,
+filters and exports with an authorized account against the verified list.
+The configured Entra redirect URI must match the served origin; registration
+changes require approval. Do not deploy or change permissions without approval.

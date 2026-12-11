@@ -1,512 +1,69 @@
-const DCI_WORK_UNITS = [
-  "Zone 1 East",
-  "Zone 1 West",
-  "Zone 2",
-  "Zone 2 SLANT",
-  "Zone 2 QCMEG",
-  "Zone 2 BATF",
-  "Zone 2 RIITF",
-  "Zone 4",
-  "Zone 4 CIFG",
-  "Zone 4 WCITF Macomb",
-  "Zone 4 WCITF Quincy",
-  "Zone 4 PMEG",
-  "Zone 5",
-  "Zone 5 TF6",
-  "Zone 5 VMEG",
-  "Zone 5 ECITF",
-  "Zone 6",
-  "Zone 6 PSEG",
-  "Zone 6 SCIDTF",
-  "Zone 6 MEGSI",
-  "Zone 7",
-  "Zone 7 SIEG",
-  "Zone 7 SIDTF",
-  "Zone 8",
-  "Zone 8 SEIDTF",
-  "SIU",
-  "STIC",
-  "Digital Crime Unit",
-  "JTTF",
-  "SOCOM",
-  "Air Operations",
-  "Statewide Gaming",
-  "DDO",
-  "ISC",
-  "DDO FOIA Unit"
-];
+const model = window.PROCUREMENT_MODEL;
+const source = window.PROCUREMENT_SOURCE;
+const config = window.GRAPH_CONFIG;
+const byId = (id) => document.getElementById(id);
+const elements = Object.fromEntries([
+  "authShell", "dashboardShell", "authStateHeading", "authPrimaryMessage", "authSecondaryMessage",
+  "authSpinner", "loginSignInButton", "authSecondaryButton", "signOutButton", "darkModeToggle",
+  "refreshNowButton", "connectionStatusMessage", "lastUpdatedValue", "exportMenuButton", "exportMenu",
+  "exportStatusMessage", "tableWorkUnitFilter", "workUnitFilter", "tableStatusFilter", "statusFilter",
+  "timePeriodFilter", "customStartDate", "customEndDate", "searchInput", "clearFiltersButton",
+  "tableReceivedSort", "kpiScopeSummary", "kpiStatusNew", "kpiStatusInProgress",
+  "kpiStatusPendingRedactions", "kpiDue10", "kpiStatusCompleted", "kpiOverdue", "kpiDue5",
+  "kpiAvgDaysInProgress", "divisionChartList", "statusChartList", "liaisonChartList", "trendTableBody",
+  "procurementTableBody", "detailContent", "diagAuthStatus", "diagSignedInUser", "diagSiteResolved",
+  "diagListResolved", "diagLiveItemsLoaded", "diagDataSource", "diagLastUpdated"
+].map((id) => [id, byId(id)]));
 
-const OFFICIAL_WORK_UNIT_BY_KEY = new Map(
-  DCI_WORK_UNITS.map((unit) => [normalizeWorkUnitKey(unit), unit])
-);
+const state = { records: [], filtered: [], statusChoices: [], divisionChoices: [], selectedId: "", account: null, msal: null, timer: null, controller: null, loading: null };
+const redirectKey = "authenticationRedirectPending";
+const refreshInterval = 5 * 60 * 1000;
+const all = { division: "ALL", workUnit: "ALL", liaison: "ALL_STATUSES", status: "ALL_STATUSES", year: "ALL_FISCAL_YEARS" };
+let menuHome = null;
+let menuNextSibling = null;
 
-const ALL_WORK_UNITS_OPTION = "ALL";
-const ALL_STATUSES_OPTION = "ALL_STATUSES";
-const ALL_TIME_OPTION = "ALL_FISCAL_YEARS";
-const LOCAL_RECEIVED_SORT_NEWEST = "RECEIVED_NEWEST";
-const LOCAL_RECEIVED_SORT_OLDEST = "RECEIVED_OLDEST";
-const STATUS_FILTER_ALL_LABEL = "All Statuses";
-const FALLBACK_STATUS_CHOICES = [
-  "1. NEW",
-  "2. IN PROGRESS",
-  "3. PENDING WITH LEGAL",
-  "4. WORK UNIT RESPONDED",
-  "5. DCI COMPLETED",
-  "REDACTIONS COMPLETED"
-];
-const KPI_STATUS_ORDER = [...FALLBACK_STATUS_CHOICES];
-const OPEN_STAGE_STATUSES = new Set([
-  "1. NEW",
-  "2. IN PROGRESS",
-  "4. WORK UNIT RESPONDED"
-]);
-const PENDING_REDACTIONS_STATUSES = new Set([
-  "redactions",
-  "pending redactions"
-]);
-const PENDING_WITH_LEGAL_STATUS = "3. PENDING WITH LEGAL";
-const COMPLETED_STATUS = "5. DCI COMPLETED";
-const REDACTIONS_COMPLETED_STATUS = "REDACTIONS COMPLETED";
-const GRAPH_ROOT = "https://graph.microsoft.com/v1.0";
-const DEFAULT_GRAPH_SCOPES = ["User.Read", "Sites.Read.All"];
-const LIVE_REFRESH_INTERVAL_MS = 5 * 60 * 1000;
-const SHAREPOINT_LOAD_TIMEOUT_MS = 45 * 1000;
-const SHAREPOINT_SITE_ID = "ilgov.sharepoint.com,ce704da6-6d94-4156-a828-4553989618f1,56820fe1-3a1b-476e-8632-8484ef007e9f";
-const SHAREPOINT_LIST_ID = "249135c6-410d-4305-934e-09fa25cf0f45";
-const SHAREPOINT_STATUS_FALLBACK_INTERNAL_NAME = "In_x0020_Progress_x0020__x002f__";
-const AUTH_REDIRECT_PENDING_KEY = "authenticationRedirectPending";
-const GRAPH_RETRYABLE_STATUS = new Set([429, 500, 502, 503, 504]);
-const GRAPH_MAX_RETRIES = 2;
-const EXPORT_DATE_FORMAT = "mm/dd/yyyy";
-const EXPORT_CURRENCY_FORMAT = '"$"#,##0.00';
-const EXPORT_MAX_SHEET_NAME_LENGTH = 31;
-const EXPORT_INVALID_SHEET_CHARS = /[\\/?*\[\]:]/g;
-const EXPORT_BASE_COLUMNS = [
-  { key: "procurementNumber", label: "Procurement Number", maxWidth: 22 },
-  { key: "requestTitle", label: "Request Title", maxWidth: 54 },
-  { key: "requestingDivision", label: "Requesting Division", maxWidth: 28 },
-  { key: "workUnit", label: "Work Unit", maxWidth: 34 },
-  { key: "assignedLiaison", label: "Assigned Liaison", maxWidth: 24 },
-  { key: "submissionDate", label: "Submission Date", type: "date", maxWidth: 16 },
-  { key: "needByDate", label: "Need By Date", type: "date", maxWidth: 14 },
-  { key: "status", label: "Procurement Status", maxWidth: 30 },
-  { key: "fiscalYear", label: "Fiscal Year", maxWidth: 12 },
-  { key: "amount", label: "Amount", type: "currency", maxWidth: 16 },
-  { key: "dateCompleted", label: "Date Completed", type: "date", maxWidth: 16 },
-  { key: "daysToComplete", label: "Days to Complete / In Progress", maxWidth: 28 },
-  { key: "notes", label: "Notes", maxWidth: 58 }
-];
-const EXPORT_HEADER_STYLE = {
-  fill: { patternType: "solid", fgColor: { rgb: "0B2C4A" } },
-  font: { color: { rgb: "FFFFFF" }, bold: true },
-  border: {
-    bottom: { style: "medium", color: { rgb: "B38728" } }
-  },
-  alignment: { horizontal: "left", vertical: "center" }
-};
-const EXPORT_ALT_ROW_STYLE = {
-  fill: { patternType: "solid", fgColor: { rgb: "F4F7FB" } }
-};
-
-const state = {
-  records: [],
-  availableWorkUnits: [],
-  baseFilteredRecords: [],
-  scopedRecords: [],
-  filteredRecords: [],
-  selectedId: null,
-  tableSelectedWorkUnit: ALL_WORK_UNITS_OPTION,
-  tableSelectedStatus: ALL_STATUSES_OPTION,
-  tableReceivedSort: LOCAL_RECEIVED_SORT_NEWEST,
-  tableAvailableWorkUnits: [],
-  tableAvailableStatuses: [],
-  selectedWorkUnit: ALL_WORK_UNITS_OPTION,
-  selectedStatus: ALL_STATUSES_OPTION,
-  availableStatuses: [...FALLBACK_STATUS_CHOICES],
-  availableFiscalYears: [],
-  selectedTimePeriod: ALL_TIME_OPTION,
-  customStartDate: "",
-  customEndDate: "",
-  searchQuery: "",
-  appView: "login",
-  diagnostics: {
-    authStatus: "Not signed in",
-    signedInUser: "N/A",
-    siteResolved: false,
-    listResolved: false,
-    liveItemsLoaded: 0,
-    dataSource: "None",
-    lastUpdated: null
-  },
-  liveConnection: {
-    site: {
-      id: "",
-      displayName: "",
-      webUrl: ""
-    },
-    list: {
-      id: "",
-      displayName: "",
-      webUrl: ""
-    },
-    fieldMap: {}
-  }
-};
-
-const elements = {
-  authShell: document.getElementById("authShell"),
-  dashboardShell: document.getElementById("dashboardShell"),
-  devPreviewBanner: document.getElementById("devPreviewBanner"),
-  authStateHeading: document.getElementById("authStateHeading"),
-  authPrimaryMessage: document.getElementById("authPrimaryMessage"),
-  authSecondaryMessage: document.getElementById("authSecondaryMessage"),
-  authSpinner: document.getElementById("authSpinner"),
-  loginSignInButton: document.getElementById("loginSignInButton"),
-  authSecondaryButton: document.getElementById("authSecondaryButton"),
-  kpiStatusNew: document.getElementById("kpiStatusNew"),
-  kpiStatusInProgress: document.getElementById("kpiStatusInProgress"),
-  kpiStatusPendingRedactions: document.getElementById("kpiStatusPendingRedactions"),
-  kpiAvgDaysToReceive: document.getElementById("kpiAvgDaysToReceive"),
-  kpiStatusCompleted: document.getElementById("kpiStatusCompleted"),
-  kpiDue10: document.getElementById("kpiDue10"),
-  kpiDue5: document.getElementById("kpiDue5"),
-  kpiDueToday: document.getElementById("kpiDueToday"),
-  kpiOverdue: document.getElementById("kpiOverdue"),
-  kpiAvgDaysInProgress: document.getElementById("kpiAvgDaysInProgress"),
-  kpiReceivedThisMonth: document.getElementById("kpiReceivedThisMonth"),
-  kpiCompletedThisMonth: document.getElementById("kpiCompletedThisMonth"),
-  kpiScopeSummary: document.getElementById("kpiScopeSummary"),
-  workUnitSummaryBody: document.getElementById("workUnitSummaryBody"),
-  trendTableBody: document.getElementById("trendTableBody"),
-  divisionChartList: document.getElementById("divisionChartList"),
-  statusChartList: document.getElementById("statusChartList"),
-  liaisonChartList: document.getElementById("liaisonChartList"),
-  receivedCompletedPanel: document.getElementById("receivedCompletedPanel"),
-  upcomingDeadlinesPanel: document.getElementById("upcomingDeadlinesPanel"),
-  commandAlertsPanel: document.getElementById("commandAlertsPanel"),
-  upcomingDeadlines: document.getElementById("upcomingDeadlines"),
-  commandAlerts: document.getElementById("commandAlerts"),
-  foiaTableBody: document.getElementById("foiaTableBody"),
-  detailContent: document.getElementById("detailContent"),
-  searchInput: document.getElementById("searchInput"),
-  tableWorkUnitFilter: document.getElementById("tableWorkUnitFilter"),
-  tableStatusFilter: document.getElementById("tableStatusFilter"),
-  tableReceivedSort: document.getElementById("tableReceivedSort"),
-  workUnitFilter: document.getElementById("workUnitFilter"),
-  statusFilter: document.getElementById("statusFilter"),
-  timePeriodFilter: document.getElementById("timePeriodFilter"),
-  customStartDate: document.getElementById("customStartDate"),
-  customEndDate: document.getElementById("customEndDate"),
-  clearFiltersButton: document.getElementById("clearFiltersButton"),
-  darkModeToggle: document.getElementById("darkModeToggle"),
-  signOutButton: document.getElementById("signOutButton"),
-  refreshNowButton: document.getElementById("refreshNowButton"),
-  connectionStatusMessage: document.getElementById("connectionStatusMessage"),
-  exportMenuButton: document.getElementById("exportMenuButton"),
-  exportMenu: document.getElementById("exportMenu"),
-  exportStatusMessage: document.getElementById("exportStatusMessage"),
-  diagAuthStatus: document.getElementById("diagAuthStatus"),
-  diagSignedInUser: document.getElementById("diagSignedInUser"),
-  diagSiteResolved: document.getElementById("diagSiteResolved"),
-  diagListResolved: document.getElementById("diagListResolved"),
-  diagLiveItemsLoaded: document.getElementById("diagLiveItemsLoaded"),
-  diagDataSource: document.getElementById("diagDataSource"),
-  diagLastUpdated: document.getElementById("diagLastUpdated"),
-  lastUpdatedValue: document.getElementById("lastUpdatedValue")
-};
-
-const today = startOfDay(new Date());
-let msalInstance = null;
-let liveRefreshTimerId = null;
-let analyticsResizeObserver = null;
-let analyticsSyncFrame = 0;
-const devWarningFlags = new Set();
-let initializationPromise = null;
-let dataLoadPromise = null;
-let exportStatusTimerId = 0;
-let exportMenuHomeParent = null;
-let exportMenuHomeNextSibling = null;
-
-initialize();
-
-function isDevelopmentPreviewEnabled() {
-  return Boolean(window.DEV_PREVIEW?.enabled);
+function escapeHtml(value) {
+  return String(value ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 }
 
-function getDevelopmentPreviewRecords() {
-  if (typeof window.DEV_PREVIEW?.getSampleRecords !== "function") {
-    return [];
-  }
-  return window.DEV_PREVIEW.getSampleRecords();
+function setView(view, options = {}) {
+  const dashboard = view === "dashboard";
+  elements.authShell.hidden = dashboard;
+  elements.dashboardShell.hidden = !dashboard;
+  elements.authStateHeading.textContent = options.heading || (view === "loading" ? "Loading Live Procurement Data..." : "Secure Access Required");
+  elements.authPrimaryMessage.textContent = options.primary || "";
+  elements.authSecondaryMessage.textContent = options.secondary || "";
+  elements.authSpinner.hidden = view !== "loading";
+  elements.loginSignInButton.hidden = !options.action;
+  elements.loginSignInButton.textContent = options.actionLabel || "Sign in with Microsoft";
+  elements.loginSignInButton.dataset.action = options.action || "";
+  elements.loginSignInButton.disabled = false;
+  elements.authSecondaryButton.hidden = !options.signOut;
+  elements.authSecondaryButton.textContent = "Sign Out";
+  elements.authSecondaryButton.dataset.action = "signout";
 }
 
-function setDevelopmentPreviewBannerVisibility(visible) {
-  if (!elements.devPreviewBanner) {
-    return;
-  }
-
-  if (visible) {
-    elements.devPreviewBanner.textContent = String(
-      window.DEV_PREVIEW?.bannerText || "PREVIEW VERSION • SAMPLE PROCUREMENT DATA • SHAREPOINT INTEGRATION PENDING"
-    );
-    elements.devPreviewBanner.hidden = false;
-    return;
-  }
-
-  elements.devPreviewBanner.hidden = true;
-}
-
-function loadDevelopmentPreviewData() {
-  const previewRecords = getDevelopmentPreviewRecords();
-
-  state.diagnostics.authStatus = "Development preview";
-  state.diagnostics.signedInUser = "N/A";
-  state.diagnostics.siteResolved = false;
-  state.diagnostics.listResolved = false;
-  state.diagnostics.liveItemsLoaded = previewRecords.length;
-  state.diagnostics.dataSource = "Sample Data (Development Preview)";
-  state.diagnostics.lastUpdated = new Date();
-  renderDiagnostics();
-
-  setDashboardRecords(previewRecords);
-  showStatusMessage("Development preview using sample data. SharePoint is not connected.", "demo");
-  setDevelopmentPreviewBannerVisibility(true);
-  setAppView("dashboard");
-  setAuthControlsEnabled({ loginEnabled: false, refreshEnabled: true, signOutEnabled: false });
-}
-
-function startDevelopmentPreview() {
-  stopLiveRefreshSchedule();
-  loadDevelopmentPreviewData();
+function diagnostics(auth, siteResolved = false, listResolved = false, count = 0, updated = "") {
+  elements.diagAuthStatus.textContent = auth;
+  elements.diagSignedInUser.textContent = state.account?.username || state.account?.name || "N/A";
+  elements.diagSiteResolved.textContent = siteResolved ? "Yes" : "No";
+  elements.diagListResolved.textContent = listResolved ? "Yes" : "No";
+  elements.diagLiveItemsLoaded.textContent = String(count);
+  elements.diagDataSource.textContent = listResolved ? "Live SharePoint Integration" : "None";
+  elements.diagLastUpdated.textContent = updated || "Never";
+  elements.lastUpdatedValue.textContent = updated || "Never";
 }
 
 async function initialize() {
-  hydrateInitialFiltersFromUrl();
-  attachCoreEventListeners();
-  initializeAnalyticsPanelSync();
-  clearDashboardData({ preserveFilters: true, render: false });
-  setAppView("loading", {
-    heading: "Authenticating...",
-    primaryMessage: "",
-    secondaryMessage: "Verifying your Microsoft session before loading the procurement dashboard."
-  });
-  setDevelopmentPreviewBannerVisibility(false);
-  setAuthControlsEnabled({ loginEnabled: false, refreshEnabled: false, signOutEnabled: false });
-  renderDiagnostics();
-
-  console.log("MSAL Browser loaded:", Boolean(window.msal?.PublicClientApplication));
-
-  console.info("Startup auth diagnostics", {
-    graphConfigDetected: Boolean(window.GRAPH_CONFIG),
-    msalLibraryDetected: Boolean(window.msal?.PublicClientApplication)
-  });
-
+  attachEvents();
+  setView("loading", { secondary: "Verifying your Microsoft session before loading the procurement dashboard." });
+  diagnostics("Not signed in");
   try {
-    await startApplication();
-  } catch (error) {
-    console.error("MSAL initialization failed.", error);
-    state.diagnostics.authStatus = "Initialization failed";
-    renderDiagnostics();
-    setAuthControlsEnabled({ loginEnabled: false, refreshEnabled: false, signOutEnabled: false });
-    setAppView("error", {
-      heading: "Authentication Unavailable",
-      primaryMessage: "Microsoft authentication could not be initialized for this application.",
-      secondaryMessage: "Please verify your Microsoft Entra configuration or contact the system administrator.",
-      primaryAction: null,
-      secondaryAction: null,
-      showSpinner: false
-    });
-  }
-}
-
-function attachCoreEventListeners() {
-  elements.loginSignInButton.addEventListener("click", async () => {
-    await handleAuthAction(elements.loginSignInButton.dataset.action || "signin");
-  });
-
-  elements.authSecondaryButton.addEventListener("click", async () => {
-    await handleAuthAction(elements.authSecondaryButton.dataset.action || "");
-  });
-
-  elements.searchInput.addEventListener("input", (event) => {
-    state.searchQuery = event.target.value;
-    applyFilters();
-  });
-
-  elements.tableWorkUnitFilter.addEventListener("change", (event) => {
-    state.tableSelectedWorkUnit = event.target.value;
-    applyFilters();
-  });
-
-  elements.tableStatusFilter.addEventListener("change", (event) => {
-    state.tableSelectedStatus = event.target.value;
-    applyFilters();
-  });
-
-  elements.tableReceivedSort.addEventListener("change", (event) => {
-    state.tableReceivedSort = event.target.value;
-    applyFilters();
-  });
-
-  elements.workUnitFilter.addEventListener("change", (event) => {
-    state.selectedWorkUnit = event.target.value;
-    applyFilters();
-  });
-
-  elements.statusFilter.addEventListener("change", (event) => {
-    state.selectedStatus = event.target.value;
-    applyFilters();
-  });
-
-  elements.timePeriodFilter.addEventListener("change", (event) => {
-    state.selectedTimePeriod = event.target.value;
-    applyFilters();
-  });
-
-  elements.customStartDate.addEventListener("change", (event) => {
-    state.customStartDate = event.target.value || "";
-    applyFilters();
-  });
-
-  elements.customEndDate.addEventListener("change", (event) => {
-    state.customEndDate = event.target.value || "";
-    applyFilters();
-  });
-
-  elements.clearFiltersButton.addEventListener("click", () => {
-    resetFiltersToDefault();
-    applyFilters();
-  });
-
-  elements.darkModeToggle.addEventListener("click", () => {
-    document.body.classList.toggle("dark");
-    elements.darkModeToggle.setAttribute("aria-pressed", String(document.body.classList.contains("dark")));
-    elements.darkModeToggle.textContent = document.body.classList.contains("dark") ? "Light Mode" : "Dark Mode";
-    requestSyncAnalyticsPanelHeights();
-  });
-
-  elements.refreshNowButton.addEventListener("click", async () => {
-    await refreshLiveData({ reason: "manual", showBusyState: true });
-  });
-
-  elements.signOutButton.addEventListener("click", async () => {
-    await handleSignOutClick();
-  });
-
-  if (elements.exportMenuButton && elements.exportMenu) {
-    elements.exportMenuButton.addEventListener("click", () => {
-      setExportMenuOpen(!isExportMenuOpen());
-    });
-
-    elements.exportMenuButton.addEventListener("keydown", (event) => {
-      if (event.key === "ArrowDown" || event.key === "Enter" || event.key === " ") {
-        event.preventDefault();
-        setExportMenuOpen(true, { focusFirst: true });
-      }
-    });
-
-    elements.exportMenu.addEventListener("click", async (event) => {
-      const actionButton = event.target.closest(".export-menu-item");
-      if (!actionButton) {
-        return;
-      }
-
-      setExportMenuOpen(false);
-      await handleExportActionSelection(actionButton.getAttribute("data-export-action") || "");
-    });
-
-    elements.exportMenu.addEventListener("keydown", (event) => {
-      handleExportMenuKeydown(event);
-    });
-
-    document.addEventListener("click", (event) => {
-      if (!isExportMenuOpen()) {
-        return;
-      }
-
-      const target = event.target;
-      if (!(target instanceof Node)) {
-        return;
-      }
-
-      if (elements.exportMenu.contains(target) || elements.exportMenuButton.contains(target)) {
-        return;
-      }
-
-      setExportMenuOpen(false);
-    });
-
-    document.addEventListener("keydown", (event) => {
-      if (event.key === "Escape" && isExportMenuOpen()) {
-        event.preventDefault();
-        setExportMenuOpen(false);
-        elements.exportMenuButton.focus();
-      }
-    });
-  }
-
-  window.addEventListener("resize", () => {
-    requestSyncAnalyticsPanelHeights();
-  });
-}
-
-function hydrateInitialFiltersFromUrl() {
-  const params = new URLSearchParams(window.location.search);
-  const statusFromUrl = String(params.get("status") || "").trim();
-  if (!statusFromUrl || statusFromUrl === STATUS_FILTER_ALL_LABEL) {
-    state.selectedStatus = ALL_STATUSES_OPTION;
-    return;
-  }
-  state.selectedStatus = statusFromUrl;
-}
-
-function resetFiltersToDefault() {
-  state.selectedWorkUnit = ALL_WORK_UNITS_OPTION;
-  state.selectedStatus = ALL_STATUSES_OPTION;
-  state.selectedTimePeriod = ALL_TIME_OPTION;
-  state.customStartDate = "";
-  state.customEndDate = "";
-  state.searchQuery = "";
-
-  elements.workUnitFilter.value = state.selectedWorkUnit;
-  elements.statusFilter.value = state.selectedStatus;
-  elements.timePeriodFilter.value = state.selectedTimePeriod;
-  elements.customStartDate.value = "";
-  elements.customEndDate.value = "";
-  elements.searchInput.value = "";
-}
-
-function syncStatusQueryString() {
-  const params = new URLSearchParams(window.location.search);
-  const statusValue = state.selectedStatus === ALL_STATUSES_OPTION
-    ? STATUS_FILTER_ALL_LABEL
-    : state.selectedStatus;
-  params.set("status", statusValue);
-  const nextSearch = params.toString();
-  const nextUrl = `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ""}${window.location.hash}`;
-  window.history.replaceState({}, "", nextUrl);
-}
-
-async function initializeMsal() {
-  if (initializationPromise) {
-    return initializationPromise;
-  }
-
-  initializationPromise = (async () => {
-    if (!window.msal || !window.msal.PublicClientApplication) {
-      throw new Error("MSAL Browser failed to load.");
+    if (!window.msal?.PublicClientApplication || !config?.clientId || !config?.tenantId || !config?.authority || !config?.redirectUri) {
+      throw new Error("Microsoft Entra configuration or MSAL is unavailable.");
     }
-
-    const config = window.GRAPH_CONFIG;
-    if (!config?.clientId || !config?.tenantId || !config?.authority || !config?.redirectUri) {
-      throw new Error("Microsoft Entra configuration is missing.");
-    }
-
-    if (msalInstance) {
-      return msalInstance;
-    }
-
-    const msalConfig = {
+    state.msal = new window.msal.PublicClientApplication({
       auth: {
         clientId: config.clientId,
         authority: config.authority,
@@ -514,3881 +71,534 @@ async function initializeMsal() {
         postLogoutRedirectUri: config.redirectUri,
         navigateToLoginRequestUrl: false
       },
-      cache: {
-        cacheLocation: "sessionStorage",
-        storeAuthStateInCookie: false
-      }
-    };
-
-    msalInstance = new window.msal.PublicClientApplication(msalConfig);
-
-    if (typeof msalInstance.initialize === "function") {
-      await msalInstance.initialize();
-    }
-
-    console.info("MSAL initialized");
-    return msalInstance;
-  })();
-
-  try {
-    return await initializationPromise;
-  } catch (error) {
-    initializationPromise = null;
-    throw error;
-  }
-}
-
-async function startApplication() {
-  await initializeMsal();
-
-  let redirectResult = null;
-  try {
-    redirectResult = await msalInstance.handleRedirectPromise();
-  } finally {
-    sessionStorage.removeItem(AUTH_REDIRECT_PENDING_KEY);
-  }
-
-  console.info("Redirect result processed", {
-    receivedRedirectAccount: Boolean(redirectResult?.account)
-  });
-
-  if (redirectResult?.account) {
-    msalInstance.setActiveAccount(redirectResult.account);
-  }
-
-  const account = msalInstance.getActiveAccount() || msalInstance.getAllAccounts()[0];
-  if (!account) {
-    state.diagnostics.authStatus = "Starting Microsoft sign-in";
-    state.diagnostics.signedInUser = "N/A";
-    renderDiagnostics();
-    await handleSignInClick();
-    return;
-  }
-
-  msalInstance.setActiveAccount(account);
-  console.info("Active account detected", {
-    username: account.username || "N/A"
-  });
-  updateAuthDiagnostics(account, "Signed in");
-  setAuthControlsEnabled({ loginEnabled: false, refreshEnabled: true, signOutEnabled: true });
-
-  setAppView("loading");
-  const loaded = await refreshLiveData({ reason: "startup", showBusyState: false });
-  if (loaded) {
-    startLiveRefreshSchedule();
-  }
-}
-
-function setAuthControlsEnabled({ loginEnabled, refreshEnabled, signOutEnabled }) {
-  elements.loginSignInButton.disabled = !loginEnabled;
-  elements.refreshNowButton.disabled = !refreshEnabled;
-  elements.signOutButton.disabled = !signOutEnabled;
-}
-
-async function handleAuthAction(action) {
-  if (action === "retry") {
-    setAppView("loading");
-    await refreshLiveData({ reason: "retry", showBusyState: false });
-    return;
-  }
-
-  if (action === "signout") {
-    await handleSignOutClick();
-    return;
-  }
-
-  if (action === "continue-signin") {
-    await continueMicrosoftSignIn();
-    return;
-  }
-
-  if (action === "signin") {
-    await handleSignInClick();
-  }
-}
-
-function getRedirectStartPage() {
-  return window.GRAPH_CONFIG?.redirectUri || "https://mdroot7282.github.io/foia-command-dashboard/";
-}
-
-async function continueMicrosoftSignIn() {
-  if (!msalInstance) {
-    return;
-  }
-
-  const account = getPreferredAccount();
-  const button = elements.loginSignInButton;
-  button.disabled = true;
-  button.textContent = "Continuing Microsoft Sign-In...";
-  setAuthControlsEnabled({ loginEnabled: false, refreshEnabled: false, signOutEnabled: Boolean(account) });
-
-  try {
-    sessionStorage.setItem(AUTH_REDIRECT_PENDING_KEY, "true");
-    await msalInstance.acquireTokenRedirect({
-      scopes: getGraphScopes(),
-      account: account || undefined,
-      redirectStartPage: getRedirectStartPage()
+      cache: { cacheLocation: "sessionStorage", storeAuthStateInCookie: false }
     });
-  } catch (error) {
-    sessionStorage.removeItem(AUTH_REDIRECT_PENDING_KEY);
-    console.error("Microsoft continue sign-in redirect failed.", error);
-    setAppView("error", {
-      heading: "Authentication Unavailable",
-      primaryMessage: "Microsoft sign-in could not continue.",
-      secondaryMessage: "Please select Continue Microsoft Sign-In again.",
-      primaryAction: { label: "Continue Microsoft Sign-In", action: "continue-signin" },
-      secondaryAction: account ? { label: "Sign Out", action: "signout" } : null,
-      showSpinner: false
-    });
-    setAuthControlsEnabled({ loginEnabled: true, refreshEnabled: Boolean(account), signOutEnabled: Boolean(account) });
-  }
-}
-
-async function handleSignInClick() {
-  if (!window.msal || !window.msal.PublicClientApplication) {
-    throw new Error("MSAL Browser failed to load.");
-  }
-
-  const config = window.GRAPH_CONFIG;
-  if (!config?.clientId || !config?.tenantId || !config?.authority || !config?.redirectUri) {
-    throw new Error("Microsoft Entra configuration is missing.");
-  }
-
-  if (!msalInstance) {
-    setAppView("error", {
-      heading: "Authentication Unavailable",
-      primaryMessage: "Microsoft sign-in is unavailable because authentication initialization did not complete.",
-      secondaryMessage: "Please reload the page or contact the system administrator.",
-      primaryAction: null,
-      secondaryAction: null,
-      showSpinner: false
-    });
-    return;
-  }
-
-  if (sessionStorage.getItem(AUTH_REDIRECT_PENDING_KEY) === "true") {
-    setAppView("loading", {
-      heading: "Microsoft Sign-In In Progress",
-      primaryMessage: "",
-      secondaryMessage: "Please complete the Microsoft sign-in process in this browser window.",
-      primaryAction: null,
-      secondaryAction: null,
-      showSpinner: true
-    });
-    return;
-  }
-
-  elements.loginSignInButton.disabled = true;
-  elements.loginSignInButton.textContent = "Redirecting to Microsoft...";
-  setAppView("loading");
-
-  try {
-    sessionStorage.setItem(AUTH_REDIRECT_PENDING_KEY, "true");
-    await msalInstance.loginRedirect({
-      scopes: window.GRAPH_CONFIG.scopes,
-      redirectStartPage: getRedirectStartPage(),
-      prompt: "select_account"
-    });
-  } catch (error) {
-    sessionStorage.removeItem(AUTH_REDIRECT_PENDING_KEY);
-    console.error("Microsoft login redirect failed.", error);
-    await handleLiveLoadFailure(error, { reason: "signin" });
-    elements.loginSignInButton.disabled = false;
-    elements.loginSignInButton.textContent = "Sign in with Microsoft";
-    setAuthControlsEnabled({ loginEnabled: true, refreshEnabled: false, signOutEnabled: false });
-  }
-}
-
-async function refreshLiveData(options = {}) {
-  const {
-    reason = "scheduled",
-    showBusyState = false
-  } = options;
-
-  if (dataLoadPromise) {
-    return dataLoadPromise;
-  }
-
-  dataLoadPromise = (async () => {
-    if (showBusyState) {
-      elements.refreshNowButton.disabled = true;
-      elements.refreshNowButton.textContent = "Refreshing...";
-    }
-
+    if (typeof state.msal.initialize === "function") await state.msal.initialize();
+    let result;
     try {
-      await withTimeout(loadLiveSharePointData(), SHAREPOINT_LOAD_TIMEOUT_MS);
-      setAppView("dashboard");
-      setAuthControlsEnabled({ loginEnabled: false, refreshEnabled: true, signOutEnabled: true });
-      return true;
-    } catch (error) {
-      await handleLiveLoadFailure(error, { reason });
-      return false;
+      result = await state.msal.handleRedirectPromise();
     } finally {
-      if (showBusyState) {
-        elements.refreshNowButton.disabled = false;
-        elements.refreshNowButton.textContent = "Refresh Now";
-      }
+      sessionStorage.removeItem(redirectKey);
     }
-  })().finally(() => {
-    dataLoadPromise = null;
-  });
-
-  return dataLoadPromise;
-}
-
-async function loadLiveSharePointData() {
-  const token = await acquireGraphAccessToken();
-  console.info("Token acquired silently");
-
-  const site = await resolveSharePointSite(token);
-  state.liveConnection.site.id = site.id || "";
-  state.liveConnection.site.displayName = site.displayName || "";
-  state.liveConnection.site.webUrl = site.webUrl || "";
-  state.diagnostics.siteResolved = true;
-  console.info("Graph site resolved", {
-    siteId: state.liveConnection.site.id,
-    displayName: state.liveConnection.site.displayName
-  });
-  renderDiagnostics();
-
-  const list = await resolveFoiaList(token, site.id);
-  state.liveConnection.list.id = list.id || "";
-  state.liveConnection.list.displayName = list.displayName || "";
-  state.liveConnection.list.webUrl = list.webUrl || "";
-  state.diagnostics.listResolved = true;
-  console.info("Graph list resolved", {
-    listId: state.liveConnection.list.id,
-    displayName: state.liveConnection.list.displayName
-  });
-  renderDiagnostics();
-
-  const columns = await fetchAllListColumns(token, site.id, list.id);
-  const fieldMap = buildSharePointFieldMap(columns);
-  state.liveConnection.fieldMap = fieldMap;
-  state.availableStatuses = deriveStatusChoices(columns, fieldMap.status);
-
-  const items = await fetchAllListItems(token, site.id, list.id);
-  console.log("Number of list items returned:", items.length);
-  items.slice(0, 3).forEach((item) => {
-    console.log("SharePoint field keys:", Object.keys(item?.fields || {}));
-  });
-
-  const graphRecords = items.map((item) => mapGraphItemToRecord(item, fieldMap));
-  logFieldMappingValidationSummary(items, graphRecords);
-  logFoiaNumberValidationSummary(items, graphRecords);
-
-  state.diagnostics.liveItemsLoaded = items.length;
-  state.diagnostics.dataSource = "Live SharePoint Integration";
-  state.diagnostics.lastUpdated = new Date();
-  console.info("Records loaded", {
-    count: items.length
-  });
-  setDevelopmentPreviewBannerVisibility(false);
-  showStatusMessage("Live SharePoint integration connected", "live");
-  renderDiagnostics();
-
-  setDashboardRecords(graphRecords);
-}
-
-async function handleLiveLoadFailure(error, options = {}) {
-  const { reason = "scheduled" } = options;
-
-  console.error("SharePoint authentication or loading failed.", error);
-  clearDashboardData({ preserveFilters: true, render: true });
-  renderDiagnostics();
-  const account = getPreferredAccount();
-  const hasAuthenticatedAccount = Boolean(account);
-
-  if (isInteractionRequired(error)) {
-    state.diagnostics.authStatus = "Authentication interaction required";
-    if (hasAuthenticatedAccount) {
-      updateAuthDiagnostics(account, "Signed in");
-    } else {
-      state.diagnostics.signedInUser = "N/A";
-      renderDiagnostics();
-    }
-
-    setAppView("error", {
-      heading: "Microsoft Session Verification Required",
-      primaryMessage: "Your Microsoft session has expired. Please sign in again.",
-      secondaryMessage: "Select Continue Microsoft Sign-In to complete authentication.",
-      primaryAction: { label: "Continue Microsoft Sign-In", action: "continue-signin" },
-      secondaryAction: hasAuthenticatedAccount ? { label: "Sign Out", action: "signout" } : null,
-      showSpinner: false
-    });
-    setAuthControlsEnabled({ loginEnabled: true, refreshEnabled: hasAuthenticatedAccount, signOutEnabled: hasAuthenticatedAccount });
-    return;
-  }
-
-  if (isSessionExpiredError(error)) {
-    stopLiveRefreshSchedule();
-    if (msalInstance && typeof msalInstance.setActiveAccount === "function") {
-      msalInstance.setActiveAccount(null);
-    }
-    state.diagnostics.authStatus = "Session expired";
-    state.diagnostics.signedInUser = "N/A";
-    renderDiagnostics();
-    setAppView("login", {
-      heading: "Session Expired",
-      primaryMessage: "Your Microsoft session has expired.",
-      secondaryMessage: "Sign in with your Illinois.gov Microsoft account to continue.",
-      primaryAction: { label: "Sign in with Microsoft", action: "signin" },
-      secondaryAction: null,
-      showSpinner: false
-    });
-    return;
-  }
-
-  if (isAccessDeniedError(error)) {
-    state.diagnostics.authStatus = "Access denied";
-    renderDiagnostics();
-    setAppView("access-denied", {
-      primaryMessage: "You are signed in but do not have permission to access the procurement SharePoint list.",
-      secondaryAction: hasAuthenticatedAccount ? { label: "Sign Out", action: "signout" } : null
-    });
-    setAuthControlsEnabled({ loginEnabled: false, refreshEnabled: false, signOutEnabled: hasAuthenticatedAccount });
-    return;
-  }
-
-  const graphStatus = getGraphStatusFromError(error);
-  if (graphStatus === 401) {
-    setAppView("error", {
-      heading: "Session Expired",
-      primaryMessage: "Your Microsoft session has expired. Please sign in again.",
-      secondaryMessage: "Select Continue Microsoft Sign-In to renew your Microsoft session.",
-      primaryAction: { label: "Continue Microsoft Sign-In", action: "continue-signin" },
-      secondaryAction: hasAuthenticatedAccount ? { label: "Sign Out", action: "signout" } : null,
-      showSpinner: false
-    });
-    setAuthControlsEnabled({ loginEnabled: true, refreshEnabled: hasAuthenticatedAccount, signOutEnabled: hasAuthenticatedAccount });
-    return;
-  }
-
-  if (graphStatus === 404) {
-    setAppView("error", {
-      heading: "SharePoint Resource Not Found",
-      primaryMessage: "The procurement SharePoint site or list could not be located.",
-      secondaryMessage: "Verify the configured site and list paths, then select Try Again.",
-      primaryAction: { label: "Try Again", action: "retry" },
-      secondaryAction: hasAuthenticatedAccount ? { label: "Sign Out", action: "signout" } : null,
-      showSpinner: false
-    });
-    setAuthControlsEnabled({ loginEnabled: false, refreshEnabled: hasAuthenticatedAccount, signOutEnabled: hasAuthenticatedAccount });
-    return;
-  }
-
-  showStatusMessage("Live SharePoint data is temporarily unavailable. Select Try Again.", "warning");
-  setAppView("error", {
-    heading: "Unable to Retrieve Live SharePoint Data",
-    primaryMessage: "Live SharePoint data is temporarily unavailable. Select Try Again.",
-    secondaryMessage: "Your Microsoft session is still active.",
-    primaryAction: { label: "Try Again", action: "retry" },
-    secondaryAction: hasAuthenticatedAccount ? { label: "Sign Out", action: "signout" } : null,
-    showSpinner: false
-  });
-  setAuthControlsEnabled({ loginEnabled: false, refreshEnabled: hasAuthenticatedAccount, signOutEnabled: hasAuthenticatedAccount });
-}
-
-async function acquireGraphAccessToken() {
-  const account = getPreferredAccount();
-  if (!account) {
-    const error = new Error("No signed-in account. Sign in with Microsoft.");
-    error.authInteractionRequired = true;
-    throw error;
-  }
-
-  const scopes = getGraphScopes();
-  const tokenRequest = {
-    scopes,
-    account: msalInstance.getActiveAccount()
-  };
-  console.log("Graph token scopes requested:", scopes);
-
-  try {
-    const tokenResult = await msalInstance.acquireTokenSilent(tokenRequest);
-    return tokenResult.accessToken;
-  } catch (error) {
-    if (isInteractionRequired(error)) {
-      error.authInteractionRequired = true;
-    }
-    throw error;
-  }
-}
-
-async function graphFetch(token, url) {
-  for (let attempt = 0; attempt <= GRAPH_MAX_RETRIES; attempt += 1) {
-    let response;
-
-    try {
-      response = await fetch(url, {
-        headers: {
-          Authorization: `Bearer ${token}`,
-          Accept: "application/json"
-        }
-      });
-    } catch (networkError) {
-      if (attempt < GRAPH_MAX_RETRIES) {
-        await waitForMs(getRetryDelayMs(null, attempt));
-        continue;
-      }
-      const error = new Error("Network request failed");
-      error.graphTransient = true;
-      error.cause = networkError;
-      throw error;
-    }
-
-    const status = response.status;
-    const rawText = await response.text();
-
-    if (!response.ok) {
-      let errorPayload = null;
-      if (rawText) {
-        try {
-          errorPayload = JSON.parse(rawText);
-        } catch {
-          errorPayload = null;
-        }
-      }
-
-      const graphError = errorPayload?.error || rawText || "Unknown Graph error";
-      const retryable = GRAPH_RETRYABLE_STATUS.has(status);
-      if (retryable && attempt < GRAPH_MAX_RETRIES) {
-        await waitForMs(getRetryDelayMs(response.headers.get("Retry-After"), attempt));
-        continue;
-      }
-
-      console.error("Graph request failed", {
-        url,
-        status,
-        error: graphError
-      });
-      const error = new Error(`Graph request failed (${status})`);
-      error.graphStatus = status;
-      error.graphError = graphError;
-      error.graphTransient = retryable;
-      throw error;
-    }
-
-    let payload = {};
-    if (rawText) {
-      try {
-        payload = JSON.parse(rawText);
-      } catch {
-        throw new Error(`Graph response JSON parsing failed (${status})`);
-      }
-    }
-
-    return {
-      status,
-      data: payload
-    };
-  }
-
-  throw new Error("Graph request retry limit reached.");
-}
-
-async function resolveSharePointSite(token) {
-  const encodedSiteId = encodeURIComponent(SHAREPOINT_SITE_ID);
-  const siteEndpoint = `${GRAPH_ROOT}/sites/${encodedSiteId}?$select=id,displayName,webUrl`;
-  console.log("Graph site endpoint requested:", siteEndpoint);
-
-  try {
-    const response = await graphFetch(token, siteEndpoint);
-    console.log("Site response HTTP status:", response.status);
-
-    const site = response.data || {};
-    console.log("Resolved site:", {
-      id: site.id || "",
-      displayName: site.displayName || "",
-      webUrl: site.webUrl || ""
-    });
-
-    if (!site.id) {
-      throw new Error("SharePoint site response was missing a site id.");
-    }
-
-    return site;
-  } catch (error) {
-    throw createStageError(
-      "site",
-      "Signed in, but the configured SharePoint site could not be resolved.",
-      error
-    );
-  }
-}
-
-async function resolveFoiaList(token, siteId) {
-  const encodedSiteId = encodeURIComponent(siteId);
-  const encodedListId = encodeURIComponent(SHAREPOINT_LIST_ID);
-  const listEndpoint = `${GRAPH_ROOT}/sites/${encodedSiteId}/lists/${encodedListId}?$select=id,displayName,name,webUrl`;
-
-  try {
-    const response = await graphFetch(token, listEndpoint);
-    const resolved = response.data || {};
-
-    console.log("Resolved list:", {
-      id: resolved.id || "",
-      displayName: resolved.displayName || "",
-      webUrl: resolved.webUrl || ""
-    });
-
-    return resolved;
-  } catch (error) {
-    throw createStageError(
-      "list",
-      "SharePoint site connected, but the procurement list could not be located.",
-      error
-    );
-  }
-}
-
-async function fetchAllListItems(token, siteId, listId) {
-  const encodedSiteId = encodeURIComponent(siteId);
-  const encodedListId = encodeURIComponent(listId);
-  let nextUrl = `${GRAPH_ROOT}/sites/${encodedSiteId}/lists/${encodedListId}/items?$expand=fields`;
-  const allItems = [];
-
-  while (nextUrl) {
-    const page = await graphFetch(token, nextUrl);
-    allItems.push(...(page.data?.value || []));
-    nextUrl = page.data?.["@odata.nextLink"] || null;
-  }
-
-  return allItems;
-}
-
-function normalizeListUrl(value) {
-  if (!value) {
-    return "";
-  }
-
-  let normalized = String(value).trim().toLowerCase();
-  try {
-    normalized = decodeURIComponent(normalized);
-  } catch {
-    // Keep original normalized text when URL decoding is not possible.
-  }
-
-  const queryIndex = normalized.indexOf("?");
-  if (queryIndex >= 0) {
-    normalized = normalized.slice(0, queryIndex);
-  }
-
-  normalized = normalized.replace(/\/+$/, "");
-  return normalized;
-}
-
-function createStageError(stage, message, cause) {
-  const error = new Error(message);
-  error.stage = stage;
-  error.cause = cause;
-  return error;
-}
-
-function getLiveLoadFailureMessage(error) {
-  if (error?.stage === "site") {
-    return "Signed in, but the configured SharePoint site could not be resolved.";
-  }
-  if (error?.stage === "list") {
-    return "SharePoint site connected, but the procurement list could not be located.";
-  }
-  return `Connection failed: ${extractErrorMessage(error)}`;
-}
-
-function mapGraphItemToRecord(item, fieldMap) {
-  const fields = item?.fields || {};
-  const foiaNumber = normalizeGraphFieldText(fields.Title) || "Not Assigned";
-  const primaryStatusValue = readMappedChoice(fields, fieldMap.status);
-  const fallbackStatusValue = primaryStatusValue ? "" : readMappedChoice(fields, SHAREPOINT_STATUS_FALLBACK_INTERNAL_NAME);
-  const status = primaryStatusValue || fallbackStatusValue || "Unknown";
-
-  if (status === "Unknown") {
-    warnOnce("status-mapping-missing-value", "Status field mapping returned no value for one or more records. Status mapping may need attention.");
-    console.warn("Live SharePoint status still resolved to Unknown", {
-      requestTitle: readMappedText(fields, fieldMap.subjectName) || foiaNumber,
-      ProcurementStatusQuick: readMappedValue(fields, fieldMap.status),
-      In_x0020_Progress_x0020__x002f__: readMappedValue(fields, SHAREPOINT_STATUS_FALLBACK_INTERNAL_NAME)
-    });
-  }
-
-  const workUnits = getWorkUnits({
-    workUnit: readMappedValue(fields, fieldMap.workUnit)
-  });
-  const workUnit = getWorkUnitDisplay(workUnits);
-  const subjectValue = readMappedText(fields, fieldMap.subjectName);
-  const subject = subjectValue || foiaNumber;
-
-  const createdDate = readMappedDate(fields, fieldMap.created);
-  const dateStamped = readMappedDate(fields, fieldMap.dateStampedByLegal);
-  const receivedDate = readMappedDate(fields, fieldMap.dateReceived) || createdDate;
-  const fiveDaysOut = readMappedDate(fields, fieldMap.fiveDaysOut);
-  const tenDaysOut = readMappedDate(fields, fieldMap.tenDaysOut);
-  const dueDate = determineDueDate({
-    explicitDueDate: readMappedDate(fields, fieldMap.dueDate),
-    fiveDaysOut,
-    tenDaysOut
-  });
-
-  const assignedTo = readMappedPerson(fields, fieldMap.assignedTo, item.id);
-  const response = readMappedChoice(fields, fieldMap.response);
-  const requester = readMappedText(fields, fieldMap.division) || response;
-  const procurementAmountRaw = readMappedValue(fields, fieldMap.amount);
-  const mrfAmountRaw = readMappedValue(fields, fieldMap.mrfAmount);
-  const requisitionNumber = readMappedText(fields, fieldMap.crimepadCase);
-  const emfNumber = readMappedText(fields, fieldMap.tracsCase);
-
-  const normalizedRecord = {
-    id: String(item.id || ""),
-    foiaNumber,
-    status,
-    foiaType: readMappedChoice(fields, fieldMap.foiaType),
-    receivedDate,
-    dateStamped,
-    createdDate,
-    fiveDaysOut,
-    tenDaysOut,
-    response,
-    workUnits,
-    workUnit,
-    assignedTo,
-    subject,
-    crimepadCase: requisitionNumber,
-    tracsCase: emfNumber,
-    otherCase: readMappedText(fields, fieldMap.otherCase),
-    email: readMappedText(fields, fieldMap.email),
-    fullName: readMappedText(fields, fieldMap.fullName),
-    fiscalYear: readMappedText(fields, fieldMap.fiscalYear),
-    deliveryAddress: readMappedText(fields, fieldMap.deliveryAddress),
-    procurementPurpose: readMappedText(fields, fieldMap.procurementPurpose),
-    requestTitle: subject,
-    description: readMappedText(fields, fieldMap.description),
-    additionalConsiderations: readMappedText(fields, fieldMap.additionalConsiderations),
-    requisitionNumber,
-    emfNumber,
-    overdue: readMappedValue(fields, fieldMap.overdue),
-    amount: parseCurrencyToNumber(procurementAmountRaw),
-    mrfAmount: parseCurrencyToNumber(mrfAmountRaw),
-    // Modified reflects the last item edit timestamp, not necessarily when status changed.
-    modifiedDate: readMappedDate(fields, fieldMap.modified),
-    dueDate,
-    closedDate: readMappedDate(fields, fieldMap.closedDate),
-    notes: readMappedText(fields, fieldMap.notes)
-  };
-
-  return {
-    id: normalizedRecord.id,
-    request_id: normalizedRecord.foiaNumber,
-    dci_work_unit: normalizedRecord.workUnit,
-    workUnits: normalizedRecord.workUnits,
-    workUnit: normalizedRecord.workUnit,
-    requester,
-    subject: normalizedRecord.subject,
-    received_date: normalizedRecord.receivedDate,
-    due_date: normalizedRecord.dueDate,
-    status: normalizedRecord.status,
-    assigned_to: normalizedRecord.assignedTo,
-    last_update: normalizedRecord.modifiedDate,
-    dateClosed: normalizedRecord.closedDate,
-    closed_date: normalizedRecord.closedDate,
-    notes: normalizedRecord.notes,
-    foia_type: normalizedRecord.foiaType,
-    response: normalizedRecord.response,
-    created_date: normalizedRecord.createdDate,
-    date_stamped: normalizedRecord.dateStamped,
-    email: normalizedRecord.email,
-    fullName: normalizedRecord.fullName,
-    fiscalYear: normalizedRecord.fiscalYear,
-    deliveryAddress: normalizedRecord.deliveryAddress,
-    procurementPurpose: normalizedRecord.procurementPurpose,
-    requestTitle: normalizedRecord.requestTitle,
-    description: normalizedRecord.description,
-    additionalConsiderations: normalizedRecord.additionalConsiderations,
-    requisitionNumber: normalizedRecord.requisitionNumber,
-    emfNumber: normalizedRecord.emfNumber,
-    overdue: normalizedRecord.overdue,
-    amount: normalizedRecord.amount,
-    mrfAmount: normalizedRecord.mrfAmount,
-    five_days_out: normalizedRecord.fiveDaysOut,
-    ten_days_out: normalizedRecord.tenDaysOut,
-    crimepad_case: normalizedRecord.crimepadCase,
-    tracs_case: normalizedRecord.tracsCase,
-    other_case: normalizedRecord.otherCase,
-    procurement_amount: normalizedRecord.amount,
-    mrf_amount: normalizedRecord.mrfAmount
-  };
-}
-
-function normalizeColumnLabel(value) {
-  return String(value || "")
-    .toLowerCase()
-    .replace(/[^a-z0-9]/g, "");
-}
-
-function detectColumnType(column) {
-  if (column?.choice) {
-    return "choice";
-  }
-  if (column?.dateTime) {
-    return "dateTime";
-  }
-  if (column?.personOrGroup) {
-    return "personOrGroup";
-  }
-  if (column?.lookup) {
-    return "lookup";
-  }
-  if (column?.boolean) {
-    return "boolean";
-  }
-  if (column?.number) {
-    return "number";
-  }
-  if (column?.text) {
-    return "text";
-  }
-  return "unknown";
-}
-
-async function fetchAllListColumns(token, siteId, listId) {
-  const encodedSiteId = encodeURIComponent(siteId);
-  const encodedListId = encodeURIComponent(listId);
-  let nextUrl = `${GRAPH_ROOT}/sites/${encodedSiteId}/lists/${encodedListId}/columns?$select=id,name,displayName,description,hidden,readOnly,required,text,choice,dateTime,personOrGroup,lookup,boolean,number`;
-  const allColumns = [];
-
-  while (nextUrl) {
-    const page = await graphFetch(token, nextUrl);
-    allColumns.push(...(page.data?.value || []));
-    nextUrl = page.data?.["@odata.nextLink"] || null;
-  }
-
-  console.table(
-    allColumns.map((column) => ({
-      displayName: column.displayName || "",
-      internalName: column.name || "",
-      detectedFieldType: detectColumnType(column)
-    }))
-  );
-
-  return allColumns;
-}
-
-function deriveStatusChoices(columns, statusInternalName) {
-  if (!statusInternalName) {
-    return [...FALLBACK_STATUS_CHOICES];
-  }
-
-  const statusColumn = columns.find((column) => column.name === statusInternalName);
-  const liveChoices = Array.isArray(statusColumn?.choice?.choices)
-    ? statusColumn.choice.choices.map((choice) => String(choice || "").trim()).filter(Boolean)
-    : [];
-
-  if (!liveChoices.length) {
-    return [...FALLBACK_STATUS_CHOICES];
-  }
-
-  return liveChoices;
-}
-
-function findInternalName(variants, internalNameByDisplayName, fallbackByInternalName) {
-  for (const variant of variants) {
-    const normalized = normalizeColumnLabel(variant);
-    if (!normalized) {
-      continue;
-    }
-
-    const byDisplayName = internalNameByDisplayName.get(normalized);
-    if (byDisplayName) {
-      return byDisplayName;
-    }
-
-    const byInternalName = fallbackByInternalName.get(normalized);
-    if (byInternalName) {
-      return byInternalName;
-    }
-  }
-
-  console.warn("Column mapping not found for variants:", variants.join(" | "));
-  return "";
-}
-
-function getProcurementFieldMappings() {
-  return window.PROCUREMENT_FIELD_MAPPINGS?.fields || {};
-}
-
-function isPlaceholderInternalName(value) {
-  return /^TODO_/i.test(String(value || "").trim());
-}
-
-function findInternalNameFromMapping(fieldKey, internalNameByDisplayName, fallbackByInternalName) {
-  const mappingDefinition = getProcurementFieldMappings()[fieldKey];
-  if (!mappingDefinition) {
-    console.warn("Field mapping definition not found:", fieldKey);
-    return "";
-  }
-
-  const configuredInternalName = String(mappingDefinition.internalName || "").trim();
-  if (configuredInternalName && !isPlaceholderInternalName(configuredInternalName)) {
-    const byInternalName = fallbackByInternalName.get(normalizeColumnLabel(configuredInternalName));
-    if (byInternalName) {
-      return byInternalName;
-    }
-  }
-
-  const candidateNames = [
-    mappingDefinition.displayName,
-    ...(Array.isArray(mappingDefinition.aliases) ? mappingDefinition.aliases : [])
-  ].filter(Boolean);
-
-  for (const candidate of candidateNames) {
-    const normalized = normalizeColumnLabel(candidate);
-    if (!normalized) {
-      continue;
-    }
-
-    const byDisplayName = internalNameByDisplayName.get(normalized);
-    if (byDisplayName) {
-      return byDisplayName;
-    }
-
-    const byInternalName = fallbackByInternalName.get(normalized);
-    if (byInternalName) {
-      return byInternalName;
-    }
-  }
-
-  return "";
-}
-
-function buildSharePointFieldMap(columns) {
-  const internalNameByDisplayName = new Map(
-    columns
-      .filter((column) => column.displayName && column.name)
-      .map((column) => [normalizeColumnLabel(column.displayName), column.name])
-  );
-
-  const fallbackByInternalName = new Map(
-    columns
-      .filter((column) => column.name)
-      .map((column) => [normalizeColumnLabel(column.name), column.name])
-  );
-
-  const fieldMap = {
-    title: findInternalNameFromMapping("title", internalNameByDisplayName, fallbackByInternalName) || "Title",
-    status: findInternalNameFromMapping("status", internalNameByDisplayName, fallbackByInternalName),
-    division: findInternalNameFromMapping("division", internalNameByDisplayName, fallbackByInternalName),
-    foirType: findInternalNameFromMapping("legacyFoirType", internalNameByDisplayName, fallbackByInternalName),
-    foiaType: findInternalNameFromMapping("legacyFoiaType", internalNameByDisplayName, fallbackByInternalName),
-    attachments: findInternalNameFromMapping("generalAttachments", internalNameByDisplayName, fallbackByInternalName),
-    dateStampedByLegal: findInternalNameFromMapping("dateStampedByLegal", internalNameByDisplayName, fallbackByInternalName),
-    dateReceived: findInternalNameFromMapping("submissionDate", internalNameByDisplayName, fallbackByInternalName),
-    created: findInternalNameFromMapping("createdDate", internalNameByDisplayName, fallbackByInternalName) || "Created",
-    fiveDaysOut: findInternalNameFromMapping("fiveDaysOut", internalNameByDisplayName, fallbackByInternalName),
-    tenDaysOut: findInternalNameFromMapping("tenDaysOut", internalNameByDisplayName, fallbackByInternalName),
-    response: findInternalNameFromMapping("response", internalNameByDisplayName, fallbackByInternalName),
-    workUnit: findInternalNameFromMapping("workUnit", internalNameByDisplayName, fallbackByInternalName),
-    assignedTo: findInternalNameFromMapping("assignedLiaison", internalNameByDisplayName, fallbackByInternalName),
-    subjectName: findInternalNameFromMapping("requestTitle", internalNameByDisplayName, fallbackByInternalName),
-    crimepadCase: findInternalNameFromMapping("requisitionNumber", internalNameByDisplayName, fallbackByInternalName),
-    tracsCase: findInternalNameFromMapping("emfNumber", internalNameByDisplayName, fallbackByInternalName),
-    otherCase: findInternalNameFromMapping("legacyOtherCase", internalNameByDisplayName, fallbackByInternalName),
-    modified: findInternalNameFromMapping("modifiedDate", internalNameByDisplayName, fallbackByInternalName) || "Modified",
-    dueDate: findInternalNameFromMapping("needByDate", internalNameByDisplayName, fallbackByInternalName),
-    closedDate: findInternalNameFromMapping("closedDate", internalNameByDisplayName, fallbackByInternalName),
-    notes: findInternalNameFromMapping("notesComments", internalNameByDisplayName, fallbackByInternalName),
-    amount: findInternalNameFromMapping("amount", internalNameByDisplayName, fallbackByInternalName),
-    mrfAmount: findInternalNameFromMapping("mrfAmount", internalNameByDisplayName, fallbackByInternalName),
-    email: findInternalNameFromMapping("email", internalNameByDisplayName, fallbackByInternalName),
-    fullName: findInternalNameFromMapping("fullName", internalNameByDisplayName, fallbackByInternalName),
-    fiscalYear: findInternalNameFromMapping("fiscalYear", internalNameByDisplayName, fallbackByInternalName),
-    deliveryAddress: findInternalNameFromMapping("deliveryAddress", internalNameByDisplayName, fallbackByInternalName),
-    procurementPurpose: findInternalNameFromMapping("procurementPurpose", internalNameByDisplayName, fallbackByInternalName),
-    description: findInternalNameFromMapping("description", internalNameByDisplayName, fallbackByInternalName),
-    additionalConsiderations: findInternalNameFromMapping("additionalConsiderations", internalNameByDisplayName, fallbackByInternalName),
-    overdue: findInternalNameFromMapping("overdue", internalNameByDisplayName, fallbackByInternalName)
-  };
-
-  const configuredClosedDateInternalName = String(window.GRAPH_CONFIG?.closedDateInternalName || "").trim();
-  if (configuredClosedDateInternalName) {
-    const resolvedConfiguredClosedDate = columns.find((column) => column.name === configuredClosedDateInternalName);
-    if (resolvedConfiguredClosedDate) {
-      fieldMap.closedDate = resolvedConfiguredClosedDate.name;
-    } else {
-      console.warn("Configured closedDateInternalName was not found in SharePoint columns.", {
-        configuredClosedDateInternalName
-      });
-    }
-  }
-
-  const configuredDateStampedByLegalInternalName = String(window.GRAPH_CONFIG?.dateStampedByLegalInternalName || "").trim();
-  if (configuredDateStampedByLegalInternalName) {
-    const resolvedConfiguredStampedByLegal = columns.find((column) => column.name === configuredDateStampedByLegalInternalName);
-    if (resolvedConfiguredStampedByLegal) {
-      fieldMap.dateStampedByLegal = resolvedConfiguredStampedByLegal.name;
-    } else {
-      console.warn("Configured dateStampedByLegalInternalName was not found in SharePoint columns.", {
-        configuredDateStampedByLegalInternalName
-      });
-    }
-  }
-
-  const mappingTable = [
-    ["Title", fieldMap.title],
-    ["STATUS", fieldMap.status],
-    ["DIVISION", fieldMap.division],
-    ["FOIR TYPE", fieldMap.foirType],
-    ["FOIA TYPE", fieldMap.foiaType],
-    ["Attachments", fieldMap.attachments],
-    ["DATE STAMPED BY LEGAL", fieldMap.dateStampedByLegal],
-    ["DATE DCI RECEIVED", fieldMap.dateReceived],
-    ["Created", fieldMap.created],
-    ["5 Days Out", fieldMap.fiveDaysOut],
-    ["10 Days Out", fieldMap.tenDaysOut],
-    ["RESPONSE", fieldMap.response],
-    ["DCI WORK UNIT", fieldMap.workUnit],
-    ["Assigned to", fieldMap.assignedTo],
-    ["SUBJECT NAME", fieldMap.subjectName],
-    ["CRIMEPAD CASE #", fieldMap.crimepadCase],
-    ["TRACS CASE #", fieldMap.tracsCase],
-    ["OTHER CASE #", fieldMap.otherCase],
-    ["Modified", fieldMap.modified],
-    ["Date Closed", fieldMap.closedDate]
-  ];
-
-  console.table(
-    mappingTable.map(([visibleName, internalName]) => ({
-      visibleName,
-      internalName: internalName || "(unmapped)"
-    }))
-  );
-
-  logOperationalCloseDateColumnAudit(columns, fieldMap);
-  logMissingOperationalCloseDateFieldWarning(fieldMap);
-
-  return fieldMap;
-}
-
-function logOperationalCloseDateColumnAudit(columns, fieldMap) {
-  const closedDateMapping = getProcurementFieldMappings().closedDate || {};
-  const candidateNames = [
-    closedDateMapping.displayName,
-    ...(Array.isArray(closedDateMapping.aliases) ? closedDateMapping.aliases : [])
-  ].filter(Boolean);
-
-  const normalizedCandidates = new Set(candidateNames.map((name) => normalizeColumnLabel(name)));
-  const matchingColumns = columns.filter((column) => {
-    const displayNormalized = normalizeColumnLabel(column.displayName || "");
-    const internalNormalized = normalizeColumnLabel(column.name || "");
-    return normalizedCandidates.has(displayNormalized) || normalizedCandidates.has(internalNormalized);
-  });
-
-  console.table(
-    matchingColumns.map((column) => ({
-      displayName: column.displayName || "",
-      internalName: column.name || "",
-      detectedFieldType: detectColumnType(column)
-    }))
-  );
-
-  console.info("Operational close date mapping audit", {
-    resolvedDateClosedInternalName: fieldMap.closedDate || "(unmapped)"
-  });
-}
-
-function logMissingOperationalCloseDateFieldWarning(fieldMap) {
-  if (fieldMap.closedDate) {
-    return;
-  }
-
-  console.warn("Date Closed mapping is missing. Closed This Month and other completion date metrics cannot be resolved without Date Closed.", {
-    missingDateField: "Date Closed"
-  });
-}
-
-function readMappedValue(fields, internalName) {
-  if (!internalName) {
-    return undefined;
-  }
-  return fields?.[internalName];
-}
-
-function normalizeGraphFieldText(value) {
-  if (value === undefined || value === null) {
-    return "";
-  }
-  if (Array.isArray(value)) {
-    return value.map((entry) => normalizeGraphFieldText(entry)).filter(Boolean).join(", ");
-  }
-  if (typeof value === "object") {
-    return String(
-      value.displayName ||
-      value.LookupValue ||
-      value.email ||
-      value.title ||
-      value.Label ||
-      value.value ||
-      ""
-    ).trim();
-  }
-  return String(value).trim();
-}
-
-function readMappedText(fields, internalName) {
-  return normalizeGraphFieldText(readMappedValue(fields, internalName));
-}
-
-function readMappedChoice(fields, internalName) {
-  const value = readMappedValue(fields, internalName);
-  if (Array.isArray(value)) {
-    return value.map((entry) => normalizeGraphFieldText(entry)).filter(Boolean).join(", ");
-  }
-  return normalizeGraphFieldText(value);
-}
-
-function readMappedDate(fields, internalName) {
-  const value = readMappedValue(fields, internalName);
-  const normalizedText = normalizeGraphFieldText(value);
-  if (!normalizedText) {
-    return "";
-  }
-  const parsed = new Date(normalizedText);
-  if (Number.isNaN(parsed.getTime())) {
-    return "";
-  }
-  return parsed.toISOString();
-}
-
-function normalizePersonEntry(value) {
-  if (value === undefined || value === null) {
-    return "";
-  }
-  if (typeof value === "string") {
-    return value.trim();
-  }
-  if (typeof value === "number") {
-    return String(value);
-  }
-  if (typeof value === "object") {
-    const text = value.displayName || value.email || value.LookupValue || value.title || "";
-    if (text) {
-      return String(text).trim();
-    }
-
-    const lookupId = value.id || value.lookupId || value.LookupId || value.Id;
-    if (lookupId !== undefined && lookupId !== null) {
-      return String(lookupId);
-    }
-  }
-  return "";
-}
-
-function readMappedPerson(fields, internalName, itemId) {
-  const value = readMappedValue(fields, internalName);
-  if (value === undefined || value === null) {
-    return "";
-  }
-
-  if (Array.isArray(value)) {
-    const entries = value.map((entry) => normalizePersonEntry(entry)).filter(Boolean);
-    if (entries.length) {
-      return entries.join(", ");
-    }
-    warnOnce("assigned-to-array-requires-expansion", "Assigned to field returned array values that require person expansion.", {
-      itemId,
-      field: internalName
-    });
-    return "";
-  }
-
-  if (typeof value === "object") {
-    const normalized = normalizePersonEntry(value);
-    if (normalized) {
-      if (/^\d+$/.test(normalized)) {
-        warnOnce("assigned-to-lookup-id", "Assigned to value appears to be a lookup ID. Person expansion is required.", {
-          itemId,
-          field: internalName,
-          lookupId: normalized
-        });
-      }
-      return normalized;
-    }
-
-    warnOnce("assigned-to-object-requires-expansion", "Assigned to field returned object data that requires person expansion.", {
-      itemId,
-      field: internalName
-    });
-    return "";
-  }
-
-  if (typeof value === "number") {
-    warnOnce("assigned-to-numeric-lookup-id", "Assigned to field returned a numeric lookup ID. Person expansion is required.", {
-      itemId,
-      field: internalName,
-      lookupId: value
-    });
-    return String(value);
-  }
-
-  return String(value).trim();
-}
-
-function determineDueDate(values) {
-  if (values.explicitDueDate) {
-    return values.explicitDueDate;
-  }
-
-  if (values.fiveDaysOut && values.tenDaysOut) {
-    const five = new Date(values.fiveDaysOut);
-    const ten = new Date(values.tenDaysOut);
-    if (!Number.isNaN(five.getTime()) && !Number.isNaN(ten.getTime()) && ten > five) {
-      warnOnce(
-        "due-date-inferred-from-thresholds",
-        "Due date is being inferred from 10 Days Out and 5 Days Out values. Confirm this behavior matches your SharePoint deadline semantics."
-      );
-      return ten.toISOString();
-    }
-  }
-
-  return "";
-}
-
-function warnOnce(key, message, details) {
-  if (devWarningFlags.has(key)) {
-    return;
-  }
-  devWarningFlags.add(key);
-  if (details) {
-    console.warn(message, details);
-    return;
-  }
-  console.warn(message);
-}
-
-function normalizeWorkUnitKey(value) {
-  return String(value || "").trim().toLowerCase().replace(/\s+/g, " ");
-}
-
-function splitDelimitedWorkUnitText(value) {
-  const normalized = String(value || "").replace(/\r?\n/g, " ").trim();
-  if (!normalized) {
-    return [];
-  }
-
-  if (normalized.includes(";#")) {
-    const parts = normalized.split(";#").map((entry) => entry.trim()).filter(Boolean);
-    return parts.filter((part, index) => !(index < parts.length - 1 && /^\d+$/.test(part)));
-  }
-
-  return normalized.split(/[;,]+/).map((entry) => entry.trim()).filter(Boolean);
-}
-
-function collectWorkUnitTokens(value, tokens) {
-  if (value === undefined || value === null) {
-    return;
-  }
-
-  if (Array.isArray(value)) {
-    value.forEach((entry) => collectWorkUnitTokens(entry, tokens));
-    return;
-  }
-
-  if (typeof value === "object") {
-    if (Array.isArray(value.results)) {
-      collectWorkUnitTokens(value.results, tokens);
+    if (result?.account) state.msal.setActiveAccount(result.account);
+    state.account = state.msal.getActiveAccount() || state.msal.getAllAccounts()[0] || null;
+    if (!state.account) {
+      await signIn();
       return;
     }
+    state.msal.setActiveAccount(state.account);
+    diagnostics("Signed in");
+    const status = new URLSearchParams(window.location.search).get("status");
+    if (status && status !== "All Statuses") elements.statusFilter.dataset.initial = status;
+    await refresh();
+  } catch (error) {
+    console.error("Microsoft authentication initialization failed.", error);
+    setView("error", { heading: "Authentication Unavailable", primary: "Microsoft authentication could not be initialized.", secondary: "Contact the system administrator." });
+  }
+}
 
-    const candidateFields = [
-      value.displayName,
-      value.LookupValue,
-      value.title,
-      value.Label,
-      value.value,
-      value.name
-    ];
-
-    candidateFields.forEach((entry) => {
-      if (entry !== undefined && entry !== null && entry !== "") {
-        collectWorkUnitTokens(entry, tokens);
-      }
-    });
+async function signIn() {
+  if (sessionStorage.getItem(redirectKey) === "true") {
+    setView("loading", { heading: "Microsoft Sign-In In Progress", secondary: "Complete sign-in in this browser window." });
     return;
   }
-
-  splitDelimitedWorkUnitText(value).forEach((token) => {
-    if (!/^\d+$/.test(token)) {
-      tokens.push(token);
-    }
-  });
-}
-
-function normalizeWorkUnitLabel(value) {
-  const normalized = String(value || "").trim().replace(/\s+/g, " ");
-  if (!normalized) {
-    return "";
-  }
-
-  return OFFICIAL_WORK_UNIT_BY_KEY.get(normalizeWorkUnitKey(normalized)) || normalized;
-}
-
-function getWorkUnits(record) {
-  const candidates = [];
-  if (record && typeof record === "object" && !Array.isArray(record)) {
-    candidates.push(record.workUnits, record.workUnit, record.dci_work_unit, record.work_unit);
-  } else {
-    candidates.push(record);
-  }
-
-  const uniqueUnits = new Map();
-  candidates.forEach((candidate) => {
-    const tokens = [];
-    collectWorkUnitTokens(candidate, tokens);
-    tokens.forEach((token) => {
-      const label = normalizeWorkUnitLabel(token);
-      if (!label) {
-        return;
-      }
-
-      const key = normalizeWorkUnitKey(label);
-      if (!uniqueUnits.has(key)) {
-        uniqueUnits.set(key, label);
-      }
-    });
-  });
-
-  if (!uniqueUnits.size) {
-    return ["Unknown"];
-  }
-
-  return Array.from(uniqueUnits.values());
-}
-
-function getWorkUnitDisplay(value) {
-  const workUnits = Array.isArray(value) ? value : getWorkUnits(value);
-  return workUnits.length ? workUnits.join(", ") : "Unknown";
-}
-
-function recordHasWorkUnit(record, workUnit) {
-  const targetKey = normalizeWorkUnitKey(workUnit);
-  return getWorkUnits(record).some((unit) => normalizeWorkUnitKey(unit) === targetKey);
-}
-
-function orderWorkUnits(values) {
-  const uniqueValues = Array.from(new Set(values.filter(Boolean)));
-  const orderedKnown = DCI_WORK_UNITS.filter((unit) => uniqueValues.includes(unit));
-  const extras = uniqueValues
-    .filter((unit) => !DCI_WORK_UNITS.includes(unit))
-    .sort((a, b) => a.localeCompare(b));
-
-  return [...orderedKnown, ...extras];
-}
-
-function getRecordIdentity(record) {
-  return String(record.id || record.item_id || record.request_id || record.foiaNumber || "").trim();
-}
-
-function logWorkUnitValidationSummary(records, generatedRowCount) {
-  const uniqueRecordIds = new Set();
-  let singleUnitCount = 0;
-  let multiUnitCount = 0;
-  let maxWorkUnits = 0;
-
-  records.forEach((record) => {
-    const recordId = getRecordIdentity(record);
-    if (recordId) {
-      uniqueRecordIds.add(recordId);
-    }
-
-    const resolvedUnits = getWorkUnits(record).filter((unit) => normalizeWorkUnitKey(unit) !== "unknown");
-    if (resolvedUnits.length === 1) {
-      singleUnitCount += 1;
-    }
-    if (resolvedUnits.length > 1) {
-      multiUnitCount += 1;
-    }
-    maxWorkUnits = Math.max(maxWorkUnits, resolvedUnits.length);
-  });
-
-  console.info("Work unit validation summary", {
-    totalUniqueFoiaRecords: uniqueRecordIds.size || records.length,
-    foiasAssignedToOneWorkUnit: singleUnitCount,
-    foiasAssignedToMultipleWorkUnits: multiUnitCount,
-    maximumWorkUnitsAssignedToOneFoia: maxWorkUnits,
-    generatedIndividualWorkUnitRows: generatedRowCount
-  });
-}
-
-function logFieldMappingValidationSummary(items, records) {
-  const summary = {
-    totalItemsRetrieved: items.length,
-    recordsWithMappedWorkUnits: records.filter((record) => getWorkUnits(record).some((unit) => normalizeWorkUnitKey(unit) !== "unknown")).length,
-    recordsWithMappedStatuses: records.filter((record) => String(record.status || "").trim() && record.status !== "Unknown").length,
-    recordsWithReceivedDates: records.filter((record) => Boolean(record.received_date)).length,
-    recordsWithFiveDaysOutValues: records.filter((record) => Boolean(record.five_days_out)).length,
-    recordsWithTenDaysOutValues: records.filter((record) => Boolean(record.ten_days_out)).length,
-    recordsWithSubjectNames: records.filter((record) => String(record.subject || "").trim()).length,
-    recordsWithAssignedUsers: records.filter((record) => String(record.assigned_to || "").trim()).length
-  };
-
-  console.log("SharePoint mapping validation summary", summary);
-}
-
-function getPreferredAccount() {
-  if (!msalInstance) {
-    return null;
-  }
-  return msalInstance.getActiveAccount() || msalInstance.getAllAccounts()[0] || null;
-}
-
-function getGraphScopes() {
-  const requestedScopes = Array.isArray(window.GRAPH_CONFIG?.scopes) && window.GRAPH_CONFIG.scopes.length
-    ? window.GRAPH_CONFIG.scopes
-    : DEFAULT_GRAPH_SCOPES;
-
-  const scopeSet = new Set(requestedScopes);
-  scopeSet.add("User.Read");
-  scopeSet.add("Sites.Read.All");
-  return Array.from(scopeSet);
-}
-
-function updateAuthDiagnostics(account, statusText) {
-  state.diagnostics.authStatus = statusText;
-  state.diagnostics.signedInUser = account?.username || account?.name || "N/A";
-  renderDiagnostics();
-}
-
-function setAppView(view, overrides = {}) {
-  state.appView = view;
-
-  const baseConfig = {
-    heading: "Secure Access Required",
-    primaryMessage: "This application contains official law enforcement information.",
-    secondaryMessage: "You must sign in with your Illinois.gov Microsoft account to continue.",
-    primaryAction: { label: "Sign in with Microsoft", action: "signin" },
-    secondaryAction: null,
-    showSpinner: false,
-    showAuth: view !== "dashboard",
-    showDashboard: view === "dashboard"
-  };
-
-  const viewConfig = {
-    login: baseConfig,
-    loading: {
-      ...baseConfig,
-      heading: "Loading Live Procurement Data...",
-      primaryMessage: "",
-      secondaryMessage: "Authenticating your session and retrieving the required SharePoint records.",
-      primaryAction: null,
-      secondaryAction: null,
-      showSpinner: true
-    },
-    error: {
-      ...baseConfig,
-      heading: "Unable to Retrieve Live SharePoint Data",
-      primaryMessage: "Unable to retrieve live SharePoint data.",
-      secondaryMessage: "Please verify your network connection or contact the system administrator.",
-      primaryAction: { label: "Try Again", action: "retry" },
-      secondaryAction: { label: "Sign Out", action: "signout" },
-      showSpinner: false
-    },
-    "access-denied": {
-      ...baseConfig,
-      heading: "Access Denied",
-      primaryMessage: "Your Illinois.gov Microsoft account is authenticated, but you do not have permission to access the procurement SharePoint list.",
-      secondaryMessage: "If you believe you should have access, contact the system administrator.",
-      primaryAction: { label: "Sign Out", action: "signout" },
-      secondaryAction: null,
-      showSpinner: false
-    },
-    dashboard: {
-      ...baseConfig,
-      showAuth: false,
-      showDashboard: true
-    }
-  }[view] || baseConfig;
-
-  const config = { ...viewConfig, ...overrides };
-
-  elements.authShell.hidden = !config.showAuth;
-  elements.dashboardShell.hidden = !config.showDashboard;
-  elements.authStateHeading.textContent = config.heading;
-  elements.authPrimaryMessage.textContent = config.primaryMessage;
-  elements.authSecondaryMessage.textContent = config.secondaryMessage;
-  elements.authSpinner.hidden = !config.showSpinner;
-
-  if (config.primaryAction) {
-    elements.loginSignInButton.hidden = false;
-    elements.loginSignInButton.textContent = config.primaryAction.label;
-    elements.loginSignInButton.dataset.action = config.primaryAction.action;
-  } else {
-    elements.loginSignInButton.hidden = true;
-    elements.loginSignInButton.dataset.action = "";
-  }
-
-  if (config.secondaryAction) {
-    elements.authSecondaryButton.hidden = false;
-    elements.authSecondaryButton.textContent = config.secondaryAction.label;
-    elements.authSecondaryButton.dataset.action = config.secondaryAction.action;
-  } else {
-    elements.authSecondaryButton.hidden = true;
-    elements.authSecondaryButton.dataset.action = "";
-  }
-
-  if (config.showDashboard) {
-    requestSyncAnalyticsPanelHeights();
-  }
-}
-
-function initializeAnalyticsPanelSync() {
-  if (!elements.receivedCompletedPanel || analyticsResizeObserver || typeof ResizeObserver !== "function") {
-    return;
-  }
-
-  analyticsResizeObserver = new ResizeObserver(() => {
-    requestSyncAnalyticsPanelHeights();
-  });
-
-  analyticsResizeObserver.observe(elements.receivedCompletedPanel);
-}
-
-function requestSyncAnalyticsPanelHeights() {
-  if (analyticsSyncFrame) {
-    window.cancelAnimationFrame(analyticsSyncFrame);
-  }
-
-  analyticsSyncFrame = window.requestAnimationFrame(() => {
-    analyticsSyncFrame = 0;
-    syncAnalyticsPanelHeights();
-  });
-}
-
-function syncAnalyticsPanelHeights() {
-  const referencePanel = elements.receivedCompletedPanel;
-  const deadlinePanel = elements.upcomingDeadlinesPanel;
-  const alertsPanel = elements.commandAlertsPanel;
-
-  if (!referencePanel || !deadlinePanel || !alertsPanel || elements.dashboardShell.hidden) {
-    return;
-  }
-
-  deadlinePanel.style.height = "";
-  alertsPanel.style.height = "";
-
-  const targetHeight = referencePanel.getBoundingClientRect().height;
-  if (!Number.isFinite(targetHeight) || targetHeight <= 0) {
-    return;
-  }
-
-  const pixelHeight = `${Math.round(targetHeight)}px`;
-  deadlinePanel.style.height = pixelHeight;
-  alertsPanel.style.height = pixelHeight;
-}
-
-function stopLiveRefreshSchedule() {
-  if (!liveRefreshTimerId) {
-    return;
-  }
-  window.clearInterval(liveRefreshTimerId);
-  liveRefreshTimerId = null;
-}
-
-function resetLiveConnectionState() {
-  state.liveConnection.site.id = "";
-  state.liveConnection.site.displayName = "";
-  state.liveConnection.site.webUrl = "";
-  state.liveConnection.list.id = "";
-  state.liveConnection.list.displayName = "";
-  state.liveConnection.list.webUrl = "";
-  state.liveConnection.fieldMap = {};
-  state.diagnostics.siteResolved = false;
-  state.diagnostics.listResolved = false;
-  state.diagnostics.liveItemsLoaded = 0;
-  state.diagnostics.dataSource = "None";
-  state.diagnostics.lastUpdated = null;
-}
-
-function clearDashboardData(options = {}) {
-  const { preserveFilters = false, render = false } = options;
-
-  state.records = [];
-  state.availableWorkUnits = [];
-  state.baseFilteredRecords = [];
-  state.scopedRecords = [];
-  state.filteredRecords = [];
-  state.selectedId = null;
-  state.tableAvailableWorkUnits = [];
-  state.tableAvailableStatuses = [];
-  state.availableStatuses = [...FALLBACK_STATUS_CHOICES];
-  state.availableFiscalYears = [];
-
-  if (!preserveFilters) {
-    resetFiltersToDefault();
-  }
-
-  resetLiveConnectionState();
-
-  populateWorkUnitFilter();
-  populateStatusFilter();
-  populateFiscalYearFilter();
-  elements.workUnitFilter.value = state.selectedWorkUnit;
-  elements.statusFilter.value = state.selectedStatus;
-  elements.timePeriodFilter.value = state.selectedTimePeriod;
-  elements.customStartDate.value = state.customStartDate;
-  elements.customEndDate.value = state.customEndDate;
-  elements.searchInput.value = state.searchQuery;
-  populateTableLocalFilters(state.filteredRecords);
-
-  if (render) {
-    renderAll();
-  }
-}
-
-function isSessionExpiredError(error) {
-  return Boolean(error?.authInteractionRequired) || String(error?.errorCode || "").toLowerCase().includes("interaction");
-}
-
-function getGraphStatusFromError(error) {
-  return error?.graphStatus || error?.cause?.graphStatus || error?.cause?.cause?.graphStatus || 0;
-}
-
-function isAccessDeniedError(error) {
-  const status = getGraphStatusFromError(error);
-  if (status === 401 || status === 403) {
-    return true;
-  }
-  const message = String(error?.graphError || error?.cause?.graphError || error?.message || "").toLowerCase();
-  return message.includes("access denied") || message.includes("forbidden") || message.includes("insufficient privileges");
-}
-
-async function handleSignOutClick() {
-  stopLiveRefreshSchedule();
-  setAuthControlsEnabled({ loginEnabled: false, refreshEnabled: false, signOutEnabled: false });
-  clearDashboardData({ preserveFilters: false, render: true });
-
   try {
-    if (msalInstance) {
-      await msalInstance.logoutRedirect({
-        account: msalInstance.getActiveAccount(),
-        postLogoutRedirectUri: getRedirectStartPage()
-      });
-      if (typeof msalInstance.setActiveAccount === "function") {
-        msalInstance.setActiveAccount(null);
-      }
-    }
+    setView("loading", { secondary: "Redirecting to Microsoft sign-in." });
+    sessionStorage.setItem(redirectKey, "true");
+    await state.msal.loginRedirect({ scopes: config.scopes, redirectStartPage: config.redirectUri, prompt: "select_account" });
+  } catch (error) {
+    sessionStorage.removeItem(redirectKey);
+    console.error("Microsoft sign-in failed.", error);
+    setView("error", { heading: "Authentication Unavailable", primary: "Microsoft sign-in failed.", action: "signin" });
+  }
+}
+
+async function continueSignIn() {
+  try {
+    setView("loading", { secondary: "Redirecting to Microsoft sign-in." });
+    sessionStorage.setItem(redirectKey, "true");
+    await state.msal.acquireTokenRedirect({ scopes: config.scopes, account: state.account || undefined, redirectStartPage: config.redirectUri });
+  } catch (error) {
+    sessionStorage.removeItem(redirectKey);
+    console.error("Microsoft sign-in could not continue.", error);
+    setView("error", { heading: "Authentication Unavailable", primary: "Microsoft sign-in could not continue.", action: "continue", actionLabel: "Continue Microsoft Sign-In", signOut: Boolean(state.account) });
+  }
+}
+
+async function signOut() {
+  if (state.timer) clearInterval(state.timer);
+  state.timer = null;
+  if (state.controller) state.controller.abort();
+  clearRecords(true);
+  const account = state.account || state.msal.getActiveAccount();
+  state.account = null;
+  diagnostics("Not signed in");
+  setView("loading", { secondary: "Signing out." });
+  try {
+    await state.msal.logoutRedirect({ account, postLogoutRedirectUri: config.redirectUri });
   } catch (error) {
     console.error("Microsoft sign-out failed.", error);
-  } finally {
-    state.diagnostics.authStatus = "Not signed in";
-    state.diagnostics.signedInUser = "N/A";
-    renderDiagnostics();
-    setAppView("login");
-    setAuthControlsEnabled({ loginEnabled: true, refreshEnabled: false, signOutEnabled: false });
+    setView("error", { heading: "Sign Out Failed", primary: "Microsoft sign-out did not complete.", action: "signout", actionLabel: "Retry Sign Out" });
   }
 }
 
-function getRetryDelayMs(retryAfterHeader, attempt) {
-  const baseDelay = 1000 * Math.pow(2, attempt);
-  if (!retryAfterHeader) {
-    return baseDelay;
-  }
-
-  const retryAfterSeconds = Number(retryAfterHeader);
-  if (Number.isFinite(retryAfterSeconds) && retryAfterSeconds >= 0) {
-    return Math.max(baseDelay, retryAfterSeconds * 1000);
-  }
-
-  const retryAfterDate = new Date(retryAfterHeader).getTime();
-  if (Number.isFinite(retryAfterDate)) {
-    const delta = retryAfterDate - Date.now();
-    if (delta > 0) {
-      return Math.max(baseDelay, delta);
+function wait(ms, signal) {
+  return new Promise((resolve, reject) => {
+    if (signal.aborted) {
+      reject(new DOMException("Request aborted", "AbortError"));
+      return;
     }
-  }
-
-  return baseDelay;
-}
-
-async function waitForMs(delayMs) {
-  return new Promise((resolve) => {
-    window.setTimeout(resolve, Math.max(0, delayMs));
+    const id = setTimeout(() => {
+      signal.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    function onAbort() {
+      clearTimeout(id);
+      reject(new DOMException("Request aborted", "AbortError"));
+    }
+    signal.addEventListener("abort", onAbort, { once: true });
   });
 }
 
-async function withTimeout(promise, timeoutMs) {
-  let timeoutId = 0;
-  const timeoutPromise = new Promise((_, reject) => {
-    timeoutId = window.setTimeout(() => {
-      const timeoutError = new Error("SharePoint load timed out");
-      timeoutError.graphTransient = true;
-      timeoutError.loadTimedOut = true;
-      reject(timeoutError);
-    }, timeoutMs);
-  });
-
-  try {
-    return await Promise.race([promise, timeoutPromise]);
-  } finally {
-    if (timeoutId) {
-      window.clearTimeout(timeoutId);
+async function graphFetch(token, url, signal) {
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    let response;
+    let data;
+    if (signal.aborted) throw new DOMException("Request aborted", "AbortError");
+    const request = new AbortController();
+    const abort = () => request.abort();
+    signal.addEventListener("abort", abort, { once: true });
+    const timeout = setTimeout(abort, 45000);
+    try {
+      response = await fetch(url, { signal: request.signal, redirect: "error", headers: { Authorization: `Bearer ${token}`, Accept: "application/json" } });
+      if (response.ok) data = await response.json();
+    } catch (error) {
+      if (signal.aborted || attempt === 2) throw error;
+      await wait(1000 * (2 ** attempt), signal);
+      continue;
+    } finally {
+      clearTimeout(timeout);
+      signal.removeEventListener("abort", abort);
     }
+    if ([429, 500, 502, 503, 504].includes(response.status) && attempt < 2) {
+      const retryAfter = response.headers.get("Retry-After");
+      const seconds = Number(retryAfter);
+      const dateDelay = retryAfter ? Date.parse(retryAfter) - Date.now() : 0;
+      const delay = retryAfter && Number.isFinite(seconds) ? seconds * 1000 : Math.max(0, dateDelay || 0);
+      await wait(Math.max(delay, 1000 * (2 ** attempt)), signal);
+      continue;
+    }
+    if (!response.ok) {
+      const error = new Error(`Microsoft Graph request failed (${response.status}).`);
+      error.graphStatus = response.status;
+      throw error;
+    }
+    return { data };
+  }
+  throw new Error("Microsoft Graph retry limit reached.");
+}
+
+async function refresh() {
+  if (state.loading) return state.loading;
+  const controller = new AbortController();
+  state.controller = controller;
+  elements.refreshNowButton.disabled = true;
+  elements.refreshNowButton.textContent = "Refreshing...";
+  state.loading = (async () => {
+    try {
+      const token = await state.msal.acquireTokenSilent({ scopes: config.scopes, account: state.account });
+      if (controller.signal.aborted) throw new DOMException("Request aborted", "AbortError");
+      const result = await source.read((url) => graphFetch(token.accessToken, url, controller.signal), model.fieldNames);
+      if (controller.signal.aborted || !state.account) return;
+      state.records = result.items.map(model.mapItem);
+      state.statusChoices = model.choices(result.columns.find((column) => column.name === "ProcurementStatusQuick")?.choice?.choices);
+      state.divisionChoices = model.choices(result.columns.find((column) => column.name === "Division")?.choice?.choices);
+      const updated = new Date().toLocaleString();
+      diagnostics("Signed in", true, true, state.records.length, updated);
+      elements.connectionStatusMessage.textContent = "Live SharePoint integration connected";
+      elements.connectionStatusMessage.className = "connection-status live";
+      updateFilters();
+      render();
+      setView("dashboard");
+      if (!state.timer) state.timer = setInterval(() => { void refresh(); }, refreshInterval);
+    } catch (error) {
+      if (!state.account) return;
+      clearRecords();
+      diagnostics("Signed in");
+      console.error("Procurement data retrieval failed.", error);
+      const interaction = error instanceof (window.msal.InteractionRequiredAuthError || Error)
+        && (error.errorCode || "").toLowerCase().match(/interaction|consent|login/);
+      let message = "Live procurement data could not be loaded. Contact the administrator or try again.";
+      if (error.procurementSourceVerificationFailed) message = error.message;
+      else if (error.graphStatus === 403) message = "Your Microsoft account does not have permission to read the procurement list.";
+      else if (error.name === "AbortError") message = "The procurement data request timed out.";
+      if ((interaction || error.graphStatus === 401) && state.timer) {
+        clearInterval(state.timer);
+        state.timer = null;
+      }
+      setView("error", {
+        heading: "Unable to Retrieve Live Procurement Data",
+        primary: message,
+        action: interaction || error.graphStatus === 401 ? "continue" : "retry",
+        actionLabel: interaction || error.graphStatus === 401 ? "Continue Microsoft Sign-In" : "Try Again",
+        signOut: true
+      });
+    } finally {
+      elements.refreshNowButton.disabled = false;
+      elements.refreshNowButton.textContent = "Refresh Now";
+      state.controller = null;
+      state.loading = null;
+    }
+  })();
+  return state.loading;
+}
+
+function clearRecords(resetInputs = false) {
+  state.records = [];
+  state.filtered = [];
+  state.statusChoices = [];
+  state.divisionChoices = [];
+  state.selectedId = "";
+  for (const element of [
+    elements.procurementTableBody, elements.detailContent, elements.trendTableBody,
+    elements.divisionChartList, elements.statusChartList, elements.liaisonChartList
+  ]) element.replaceChildren();
+  for (const element of [
+    elements.kpiStatusNew, elements.kpiStatusInProgress, elements.kpiStatusPendingRedactions,
+    elements.kpiDue10, elements.kpiStatusCompleted, elements.kpiOverdue, elements.kpiDue5,
+    elements.kpiAvgDaysInProgress, elements.kpiScopeSummary
+  ]) element.textContent = "";
+  updateFilters();
+  if (resetInputs) {
+    elements.searchInput.value = "";
+    elements.customStartDate.value = "";
+    elements.customEndDate.value = "";
+    elements.exportStatusMessage.textContent = "";
+    elements.exportStatusMessage.hidden = true;
   }
 }
 
-function showStatusMessage(message, typeClass) {
-  elements.connectionStatusMessage.textContent = message;
-  elements.connectionStatusMessage.classList.remove("error", "demo", "live", "warning");
-  if (typeClass) {
-    elements.connectionStatusMessage.classList.add(typeClass);
-  }
+function updateSelect(element, values, placeholder, initial, preserveOrder = false) {
+  const previous = initial || element.value;
+  const options = [...new Set(values.filter((value) => typeof value === "string" && value !== ""))];
+  if (!preserveOrder) options.sort((a, b) => a.localeCompare(b));
+  const defaultValue = element.options[0]?.value || "";
+  element.replaceChildren(new Option(placeholder, defaultValue), ...options.map((value) => new Option(value, value)));
+  element.value = options.includes(previous) ? previous : defaultValue;
 }
 
-function renderDiagnostics() {
-  elements.diagAuthStatus.textContent = state.diagnostics.authStatus;
-  elements.diagSignedInUser.textContent = state.diagnostics.signedInUser;
-  elements.diagSiteResolved.textContent = state.diagnostics.siteResolved ? "Yes" : "No";
-  elements.diagListResolved.textContent = state.diagnostics.listResolved ? "Yes" : "No";
-  elements.diagLiveItemsLoaded.textContent = String(state.diagnostics.liveItemsLoaded);
-  elements.diagDataSource.textContent = state.diagnostics.dataSource;
-  const lastUpdatedText = formatDateTime(state.diagnostics.lastUpdated);
-  elements.diagLastUpdated.textContent = lastUpdatedText;
-  elements.lastUpdatedValue.textContent = lastUpdatedText;
+function updateFilters() {
+  const records = state.records;
+  updateSelect(elements.tableWorkUnitFilter, [...state.divisionChoices, ...records.flatMap((record) => record.divisions)], "All Requesting Divisions", undefined, true);
+  updateSelect(elements.workUnitFilter, records.map((record) => record.workUnit), "All Requesting Work Units");
+  updateSelect(elements.tableStatusFilter, records.map((record) => record.liaison), "All Liaisons");
+  updateSelect(elements.statusFilter, [...state.statusChoices, ...records.flatMap((record) => record.statuses)], "All Statuses", elements.statusFilter.dataset.initial, true);
+  delete elements.statusFilter.dataset.initial;
+  updateSelect(elements.timePeriodFilter, records.map((record) => record.fiscalYear), "All Fiscal Years");
 }
 
-function setTableMessage(message) {
-  elements.foiaTableBody.innerHTML = `<tr><td colspan="8">${escapeHtml(message)}</td></tr>`;
+function filterRecords() {
+  const division = elements.tableWorkUnitFilter.value;
+  const workUnit = elements.workUnitFilter.value;
+  const liaison = elements.tableStatusFilter.value;
+  const status = elements.statusFilter.value;
+  const year = elements.timePeriodFilter.value;
+  const start = elements.customStartDate.value;
+  const end = elements.customEndDate.value;
+  const search = elements.searchInput.value.toLocaleLowerCase();
+  const filtered = state.records.filter((record) =>
+    (division === all.division || record.divisions.includes(division))
+    && (workUnit === all.workUnit || record.workUnit === workUnit)
+    && (liaison === all.liaison || record.liaison === liaison)
+    && (status === all.status || record.statuses.includes(status))
+    && (year === all.year || record.fiscalYear === year)
+    && (!start || (record.submissionDay && record.submissionDay >= start))
+    && (!end || (record.needByDay && record.needByDay <= end))
+    && (!search || [record.id, record.title, record.requestTitle, record.requisition, ...record.divisions, record.workUnit, record.liaison, ...record.statuses]
+      .some((value) => value.toLocaleLowerCase().includes(search)))
+  );
+  const direction = elements.tableReceivedSort.value === "RECEIVED_OLDEST" ? 1 : -1;
+  return filtered.sort((a, b) => {
+    if (!a.submissionDay) return b.submissionDay ? 1 : 0;
+    if (!b.submissionDay) return -1;
+    return direction * a.submissionDay.localeCompare(b.submissionDay);
+  });
 }
 
-function setDashboardRecords(rawRecords) {
-  const previousWorkUnit = state.selectedWorkUnit;
-  const previousStatus = state.selectedStatus;
-  const previousFiscalYear = state.selectedTimePeriod;
-  const previousSelectedId = state.selectedId;
-
-  state.records = rawRecords.map((record) => normalizeRecord(record));
-  state.availableWorkUnits = buildAvailableWorkUnits(state.records);
-  logWorkUnitValidationSummary(state.records, state.availableWorkUnits.length);
-  logDueDateValidationSummary(state.records);
-  logOperationalClosureValidationSummary(state.records);
-  state.availableStatuses = buildPresentStatuses(state.records);
-  state.availableFiscalYears = buildPresentFiscalYears(state.records);
-
-  if (previousWorkUnit === ALL_WORK_UNITS_OPTION || state.availableWorkUnits.includes(previousWorkUnit)) {
-    state.selectedWorkUnit = previousWorkUnit;
-  } else {
-    state.selectedWorkUnit = ALL_WORK_UNITS_OPTION;
-  }
-
-  if (previousStatus === ALL_STATUSES_OPTION || state.availableStatuses.some((status) => statusEquals(status, previousStatus))) {
-    state.selectedStatus = resolveStatusOptionValue(previousStatus, state.availableStatuses);
-  } else {
-    state.selectedStatus = ALL_STATUSES_OPTION;
-  }
-
-  if (previousFiscalYear === ALL_TIME_OPTION || state.availableFiscalYears.includes(previousFiscalYear)) {
-    state.selectedTimePeriod = previousFiscalYear;
-  } else {
-    state.selectedTimePeriod = ALL_TIME_OPTION;
-  }
-
-  state.selectedId = previousSelectedId;
-  populateWorkUnitFilter();
-  populateStatusFilter();
-  populateFiscalYearFilter();
-  elements.workUnitFilter.value = state.selectedWorkUnit;
-  elements.statusFilter.value = state.selectedStatus;
-  elements.timePeriodFilter.value = state.selectedTimePeriod;
-  elements.customStartDate.value = state.customStartDate;
-  elements.customEndDate.value = state.customEndDate;
-  elements.searchInput.value = state.searchQuery;
-  applyFilters();
+function render() {
+  state.filtered = filterRecords();
+  if (!state.filtered.some((record) => record.id === state.selectedId)) state.selectedId = state.filtered[0]?.id || "";
+  const metrics = model.metrics(state.filtered);
+  elements.kpiStatusNew.textContent = String(metrics.active);
+  elements.kpiStatusInProgress.textContent = "N/A";
+  elements.kpiStatusPendingRedactions.textContent = "N/A";
+  elements.kpiDue10.textContent = "N/A";
+  elements.kpiStatusCompleted.textContent = String(metrics.completed);
+  elements.kpiOverdue.textContent = String(metrics.overdue);
+  elements.kpiDue5.textContent = metrics.amount === null ? "N/A" : currency(metrics.amount);
+  elements.kpiDue5.title = metrics.amount === null ? "One or more amounts are missing or invalid." : currency(metrics.amount);
+  elements.kpiAvgDaysInProgress.textContent = "N/A";
+  elements.kpiScopeSummary.textContent = `Showing ${metrics.total} requests across current procurement filters.`;
+  renderChart(elements.divisionChartList, state.filtered, (record) => record.divisions);
+  renderChart(elements.statusChartList, state.filtered, (record) => record.statuses);
+  renderChart(elements.liaisonChartList, state.filtered, (record) => record.liaison ? [record.liaison] : []);
+  renderTrend();
+  renderTable();
+  renderDetail();
+  const params = new URLSearchParams(window.location.search);
+  params.set("status", elements.statusFilter.value === all.status ? "All Statuses" : elements.statusFilter.value);
+  window.history.replaceState({}, "", `${window.location.pathname}?${params}${window.location.hash}`);
 }
 
-function extractErrorMessage(error) {
-  if (!error) {
-    return "Unknown error";
-  }
-  if (typeof error === "string") {
-    return error;
-  }
-  if (error.message) {
-    return error.message;
-  }
-  return "Unknown error";
-}
-
-function isInteractionRequired(error) {
-  if (!error) {
-    return false;
-  }
-  if (window.msal?.InteractionRequiredAuthError && error instanceof window.msal.InteractionRequiredAuthError) {
-    return true;
-  }
-  const code = String(error.errorCode || "").toLowerCase();
-  return code.includes("interaction") || code.includes("consent") || code.includes("login");
-}
-
-function startLiveRefreshSchedule() {
-  if (liveRefreshTimerId) {
+function renderChart(target, records, select) {
+  const counts = new Map();
+  records.forEach((record) => [...new Set(select(record))].forEach((value) => counts.set(value, (counts.get(value) || 0) + 1)));
+  const rows = [...counts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+  if (!rows.length) {
+    target.innerHTML = '<li class="placeholder">No data available for current filters.</li>';
     return;
   }
-
-  liveRefreshTimerId = window.setInterval(async () => {
-    await refreshLiveData({
-      reason: "scheduled",
-      showBusyState: false
-    });
-  }, LIVE_REFRESH_INTERVAL_MS);
+  const max = rows[0][1];
+  target.innerHTML = rows.map(([label, count]) => `<li class="mini-chart-item"><div class="mini-chart-label">${escapeHtml(label)}</div><div class="mini-chart-track"><span class="mini-chart-bar" style="width:${Math.max(6, Math.round(count * 100 / max))}%"></span></div><div class="mini-chart-value">${count}</div></li>`).join("");
 }
 
-function formatDateTime(value) {
-  if (!(value instanceof Date) || Number.isNaN(value.getTime())) {
-    return "Never";
-  }
-  return value.toLocaleString("en-US", {
-    month: "short",
-    day: "2-digit",
-    year: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-    second: "2-digit"
-  });
-}
-
-function buildAvailableWorkUnits(records) {
-  return orderWorkUnits(
-    records.flatMap((record) => getWorkUnits(record))
-  );
-}
-
-function buildAvailableStatuses(records, baselineChoices) {
-  const preferredOrder = Array.isArray(baselineChoices) && baselineChoices.length
-    ? baselineChoices
-    : FALLBACK_STATUS_CHOICES;
-
-  const foundStatuses = new Set(
-    records
-      .map((record) => String(record.status || "").trim())
-      .filter(Boolean)
-  );
-
-  const orderedKnown = [...preferredOrder];
-  const extras = Array.from(foundStatuses)
-    .filter((status) => !preferredOrder.includes(status))
-    .sort((a, b) => a.localeCompare(b));
-
-  return [...orderedKnown, ...extras];
-}
-
-function buildPresentStatuses(records) {
-  const normalizedToDisplay = new Map();
-  records.forEach((record) => {
-    const statusText = String(record.status || "").trim();
-    if (!statusText) {
-      return;
-    }
-    const key = statusKey(statusText);
-    if (!normalizedToDisplay.has(key)) {
-      normalizedToDisplay.set(key, statusText);
-    }
-  });
-
-  const remaining = new Map(normalizedToDisplay);
-  const orderedKnown = [];
-
-  KPI_STATUS_ORDER.forEach((preferredStatus) => {
-    const preferredKey = statusKey(preferredStatus);
-    if (!remaining.has(preferredKey)) {
-      return;
-    }
-    orderedKnown.push(remaining.get(preferredKey));
-    remaining.delete(preferredKey);
-  });
-
-  const extras = Array.from(remaining.values()).sort((a, b) => a.localeCompare(b));
-  return [...orderedKnown, ...extras];
-}
-
-function normalizeFiscalYearValue(value) {
-  const normalized = String(value || "").trim().toUpperCase();
-  if (!normalized) {
-    return "";
-  }
-
-  const fyMatch = normalized.match(/^FY\s*[- ]?(\d{2}|\d{4})$/);
-  if (fyMatch) {
-    const numeric = fyMatch[1];
-    const shortYear = numeric.length === 4 ? numeric.slice(-2) : numeric.padStart(2, "0");
-    return `FY${shortYear}`;
-  }
-
-  const yearMatch = normalized.match(/^(\d{4})$/);
-  if (yearMatch) {
-    return `FY${yearMatch[1].slice(-2)}`;
-  }
-
-  return "";
-}
-
-function fiscalYearSortScore(fiscalYear) {
-  const match = String(fiscalYear || "").trim().toUpperCase().match(/^FY(\d{2})$/);
-  if (!match) {
-    return -1;
-  }
-  return Number(match[1]);
-}
-
-function buildPresentFiscalYears(records) {
-  const fiscalYears = Array.from(new Set(
-    records
-      .map((record) => normalizeFiscalYearValue(record.fiscalYear))
-      .filter(Boolean)
-  ));
-
-  return fiscalYears.sort((a, b) => fiscalYearSortScore(b) - fiscalYearSortScore(a));
-}
-
-function buildPresentDivisions(records) {
-  return Array.from(new Set(
-    records
-      .map((record) => String(record.requester || "").trim())
-      .filter(Boolean)
-  )).sort((a, b) => a.localeCompare(b));
-}
-
-function buildPresentLiaisons(records) {
-  return Array.from(new Set(
-    records
-      .map((record) => String(record.assigned_to || "").trim())
-      .filter(Boolean)
-  )).sort((a, b) => a.localeCompare(b));
-}
-
-function resolveStatusOptionValue(value, availableStatuses) {
-  if (value === ALL_STATUSES_OPTION) {
-    return ALL_STATUSES_OPTION;
-  }
-  const matched = availableStatuses.find((status) => statusEquals(status, value));
-  return matched || ALL_STATUSES_OPTION;
-}
-
-function populateWorkUnitFilter() {
-  elements.workUnitFilter.innerHTML = [
-    `<option value="${ALL_WORK_UNITS_OPTION}">All Requesting Work Units</option>`,
-    ...state.availableWorkUnits.map((workUnit) => `<option value="${escapeHtml(workUnit)}">${escapeHtml(workUnit)}</option>`)
-  ].join("");
-}
-
-function populateStatusFilter() {
-  elements.statusFilter.innerHTML = [
-    `<option value="${ALL_STATUSES_OPTION}">${STATUS_FILTER_ALL_LABEL}</option>`,
-    ...state.availableStatuses.map((status) => `<option value="${escapeHtml(status)}">${escapeHtml(status)}</option>`)
-  ].join("");
-}
-
-function populateFiscalYearFilter() {
-  elements.timePeriodFilter.innerHTML = [
-    `<option value="${ALL_TIME_OPTION}">All Fiscal Years</option>`,
-    ...state.availableFiscalYears.map((fiscalYear) => `<option value="${escapeHtml(fiscalYear)}">${escapeHtml(fiscalYear)}</option>`)
-  ].join("");
-}
-
-function recordMatchesFiscalYear(record, selectedFiscalYear) {
-  if (!selectedFiscalYear || selectedFiscalYear === ALL_TIME_OPTION) {
-    return true;
-  }
-
-  return normalizeFiscalYearValue(record.fiscalYear) === selectedFiscalYear;
-}
-
-function populateTableLocalFilters(records) {
-  state.tableAvailableWorkUnits = buildPresentDivisions(records);
-  state.tableAvailableStatuses = buildPresentLiaisons(records);
-
-  if (
-    state.tableSelectedWorkUnit !== ALL_WORK_UNITS_OPTION
-    && !state.tableAvailableWorkUnits.includes(state.tableSelectedWorkUnit)
-  ) {
-    state.tableSelectedWorkUnit = ALL_WORK_UNITS_OPTION;
-  }
-
-  if (
-    state.tableSelectedStatus !== ALL_STATUSES_OPTION
-    && !state.tableAvailableStatuses.some((status) => statusEquals(status, state.tableSelectedStatus))
-  ) {
-    state.tableSelectedStatus = ALL_STATUSES_OPTION;
-  }
-
-  elements.tableWorkUnitFilter.innerHTML = [
-    `<option value="${ALL_WORK_UNITS_OPTION}">All Requesting Divisions</option>`,
-    ...state.tableAvailableWorkUnits.map(
-      (workUnit) => `<option value="${escapeHtml(workUnit)}">${escapeHtml(workUnit)}</option>`
-    )
-  ].join("");
-
-  elements.tableStatusFilter.innerHTML = [
-    `<option value="${ALL_STATUSES_OPTION}">All Liaisons</option>`,
-    ...state.tableAvailableStatuses.map((status) => `<option value="${escapeHtml(status)}">${escapeHtml(status)}</option>`)
-  ].join("");
-
-  elements.tableWorkUnitFilter.value = state.tableSelectedWorkUnit;
-  elements.tableStatusFilter.value = resolveStatusOptionValue(state.tableSelectedStatus, state.tableAvailableStatuses);
-  elements.tableReceivedSort.value = state.tableReceivedSort;
-}
-
-function getReceivedDateSortValue(record) {
-  const rawValue = record?.received_date;
-  if (!rawValue) {
-    return null;
-  }
-
-  const timeValue = rawValue instanceof Date ? rawValue.getTime() : new Date(rawValue).getTime();
-  return Number.isFinite(timeValue) ? timeValue : null;
-}
-
-function sortRecordsByReceivedDate(records, direction) {
-  const sortDirection = direction === LOCAL_RECEIVED_SORT_OLDEST
-    ? LOCAL_RECEIVED_SORT_OLDEST
-    : LOCAL_RECEIVED_SORT_NEWEST;
-
-  return [...records].sort((a, b) => {
-    const aDate = getReceivedDateSortValue(a);
-    const bDate = getReceivedDateSortValue(b);
-
-    if (aDate === null && bDate === null) {
-      return String(a.request_id || "").localeCompare(String(b.request_id || ""));
-    }
-    if (aDate === null) {
-      return 1;
-    }
-    if (bDate === null) {
-      return -1;
-    }
-
-    if (sortDirection === LOCAL_RECEIVED_SORT_OLDEST) {
-      return aDate - bDate;
-    }
-
-    return bDate - aDate;
-  });
-}
-
-function applyFilters() {
-  const normalizedQuery = state.searchQuery.trim().toLowerCase();
-  const customRange = getCustomDateRange(state.customStartDate, state.customEndDate);
-
-  state.baseFilteredRecords = state.records.filter((record) => {
-    if (state.selectedWorkUnit !== ALL_WORK_UNITS_OPTION && !recordHasWorkUnit(record, state.selectedWorkUnit)) {
-      return false;
-    }
-
-    if (state.selectedStatus !== ALL_STATUSES_OPTION && !statusEquals(record.status, state.selectedStatus)) {
-      return false;
-    }
-
-    if (!recordMatchesFiscalYear(record, state.selectedTimePeriod)) {
-      return false;
-    }
-
-    if (!recordMatchesDateRange(record, customRange.start, customRange.end)) {
-      return false;
-    }
-
-    return true;
-  });
-
-  state.scopedRecords = [...state.baseFilteredRecords];
-
-  const searchedRecords = state.baseFilteredRecords.filter((record) => {
-    if (!normalizedQuery) {
-      return true;
-    }
-
-    const searchable = [
-      record.request_id,
-      record.subject,
-      record.requester,
-      record.dci_work_unit,
-      record.assigned_to,
-      record.status
-    ].join(" ").toLowerCase();
-
-    return searchable.includes(normalizedQuery);
-  });
-
-  populateTableLocalFilters(searchedRecords);
-
-  const locallyFilteredRecords = searchedRecords.filter((record) => {
-    if (
-      state.tableSelectedWorkUnit !== ALL_WORK_UNITS_OPTION
-      && String(record.requester || "").trim() !== state.tableSelectedWorkUnit
-    ) {
-      return false;
-    }
-
-    if (
-      state.tableSelectedStatus !== ALL_STATUSES_OPTION
-      && String(record.assigned_to || "").trim() !== state.tableSelectedStatus
-    ) {
-      return false;
-    }
-
-    return true;
-  });
-
-  state.filteredRecords = sortRecordsByReceivedDate(locallyFilteredRecords, state.tableReceivedSort);
-
-  if (!state.filteredRecords.some((item) => getRecordIdentity(item) === state.selectedId)) {
-    state.selectedId = getRecordIdentity(state.filteredRecords[0]) || null;
-  }
-
-  syncStatusQueryString();
-
-  renderAll();
-}
-
-function renderAll() {
-  renderKpis();
-  renderDistributionCharts();
-  renderTrendPanel();
-  renderRequestTable();
-  renderDetailPanel();
-  requestSyncAnalyticsPanelHeights();
-}
-
-function renderKpis() {
-  const snapshot = getKpiSnapshot();
-  const totalDollarAmount = calculateTotalDollarAmount(state.scopedRecords);
-  const statusCounts = snapshot.statusCountMap;
-
-  elements.kpiStatusNew.textContent = String(snapshot.recordsInOpenStagesCount);
-  elements.kpiStatusInProgress.textContent = String(statusCounts.get("pending liaison review") || 0);
-  elements.kpiStatusPendingRedactions.textContent = String(statusCounts.get("submitted") || 0);
-  elements.kpiDue10.textContent = String(statusCounts.get("awaiting information") || 0);
-  elements.kpiStatusCompleted.textContent = String(snapshot.operationallyClosedCount);
-  elements.kpiOverdue.textContent = String(snapshot.overdueCount);
-  elements.kpiDue5.textContent = formatCompactCurrencyForKpi(totalDollarAmount);
-  elements.kpiDue5.title = formatCurrency(totalDollarAmount);
-  elements.kpiDue5.setAttribute("aria-label", `Total Dollar Amount ${formatCurrency(totalDollarAmount)}`);
-  elements.kpiAvgDaysInProgress.textContent = String(snapshot.avgDaysInProgress);
-
-  logClosedThisMonthDiagnostics(snapshot.closedThisMonthScopeRecords, snapshot.completedThisMonth);
-  logAverageDaysToReceiveSummary(snapshot.avgDaysToReceive);
-  elements.kpiScopeSummary.textContent = buildFilterSummaryText();
-}
-
-function renderDistributionCharts() {
-  renderMiniChart(
-    elements.divisionChartList,
-    buildTopCounts(state.scopedRecords, (record) => record.requester || "Unspecified Division"),
-    "No division data available for current filters."
-  );
-
-  renderMiniChart(
-    elements.statusChartList,
-    buildTopCounts(state.scopedRecords, (record) => record.status || "Unknown"),
-    "No status data available for current filters."
-  );
-
-  renderMiniChart(
-    elements.liaisonChartList,
-    buildTopCounts(state.scopedRecords, (record) => record.assigned_to || "Unassigned Liaison"),
-    "No liaison data available for current filters."
-  );
-}
-
-function buildTopCounts(records, labelSelector) {
+function trendRows(records) {
   const counts = new Map();
   records.forEach((record) => {
-    const label = String(labelSelector(record) || "").trim();
-    if (!label) {
-      return;
+    if (record.submissionDay) {
+      const month = record.submissionDay.slice(0, 7);
+      counts.set(month, (counts.get(month) || 0) + 1);
     }
-    counts.set(label, (counts.get(label) || 0) + 1);
   });
-
-  return Array.from(counts.entries())
-    .map(([label, value]) => ({ label, value }))
-    .sort((a, b) => b.value - a.value || a.label.localeCompare(b.label))
-    .slice(0, 8);
+  return [...counts].sort((a, b) => a[0].localeCompare(b[0])).map(([month, count]) => ({ month, submitted: count, completed: "N/A" }));
 }
 
-function renderMiniChart(targetElement, rows, emptyMessage) {
-  if (!targetElement) {
+function renderTrend() {
+  const rows = trendRows(state.filtered);
+  elements.trendTableBody.innerHTML = rows.length
+    ? rows.map((row) => `<tr><td>${escapeHtml(row.month)}</td><td>${row.submitted}</td><td>N/A</td></tr>`).join("")
+    : '<tr><td colspan="3">No trend data available for current filters.</td></tr>';
+}
+
+function currency(value) {
+  return value === null ? "" : value.toLocaleString("en-US", { style: "currency", currency: "USD" });
+}
+
+function renderTable() {
+  if (!state.filtered.length) {
+    elements.procurementTableBody.innerHTML = '<tr><td colspan="8">No procurement records match your search.</td></tr>';
     return;
   }
-
-  if (!rows.length) {
-    targetElement.innerHTML = `<li class="placeholder">${escapeHtml(emptyMessage)}</li>`;
-    return;
-  }
-
-  const maxValue = Math.max(...rows.map((row) => row.value), 1);
-  targetElement.innerHTML = rows.map((row) => {
-    const width = Math.max(6, Math.round((row.value / maxValue) * 100));
-    return `
-      <li class="mini-chart-item">
-        <div class="mini-chart-label">${escapeHtml(row.label)}</div>
-        <div class="mini-chart-track">
-          <span class="mini-chart-bar" style="width:${width}%"></span>
-        </div>
-        <div class="mini-chart-value">${row.value}</div>
-      </li>
-    `;
-  }).join("");
-}
-
-function parseCurrencyToNumber(value) {
-  if (typeof value === "number" && Number.isFinite(value)) {
-    return value;
-  }
-
-  const numericValue = Number(String(value || "").replace(/[^0-9.-]/g, ""));
-  return Number.isFinite(numericValue) ? numericValue : 0;
-}
-
-function calculateTotalDollarAmount(records) {
-  return records.reduce((sum, record) => sum + parseCurrencyToNumber(record.procurement_amount), 0);
-}
-
-function formatCurrency(value) {
-  return Number(value || 0).toLocaleString("en-US", {
-    style: "currency",
-    currency: "USD",
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2
-  });
-}
-
-function formatCurrencyWhole(value) {
-  return Number(value || 0).toLocaleString("en-US", {
-    style: "currency",
-    currency: "USD",
-    minimumFractionDigits: 0,
-    maximumFractionDigits: 0
-  });
-}
-
-function formatCompactCurrencyForKpi(value) {
-  const numeric = Number(value || 0);
-  if (!Number.isFinite(numeric)) {
-    return "$0";
-  }
-
-  const absolute = Math.abs(numeric);
-  if (absolute >= 1000000000) {
-    const billions = numeric / 1000000000;
-    const rounded = Math.abs(billions) >= 100 ? billions.toFixed(0) : billions.toFixed(1);
-    return `$${rounded.replace(/\.0$/, "")}B`;
-  }
-
-  if (absolute >= 1000000) {
-    const millions = numeric / 1000000;
-    const rounded = Math.abs(millions) >= 100 ? millions.toFixed(0) : millions.toFixed(1);
-    return `$${rounded.replace(/\.0$/, "")}M`;
-  }
-
-  return formatCurrencyWhole(numeric);
-}
-
-function getKpiSnapshot(records = state.scopedRecords) {
-  const statusCounts = KPI_STATUS_ORDER.map((statusLabel) => countByStatus(records, statusLabel));
-  const statusCountMap = new Map();
-  records.forEach((record) => {
-    const key = normalizeStatus(record.status);
-    if (!key) {
-      return;
-    }
-    statusCountMap.set(key, (statusCountMap.get(key) || 0) + 1);
-  });
-  const recordsInOpenStagesCount = records.filter((record) => !isOperationallyClosed(record)).length;
-  const operationallyClosedCount = records.filter((record) => isOperationallyClosed(record)).length;
-  const pendingRedactionsCount = countPendingRedactions(records);
-  const dueTodayCount = records.filter((record) => isDueToday(record)).length;
-  const due5Count = records.filter((record) => isDueInFiveDays(record)).length;
-  const due10Count = records.filter((record) => isDueInTenDays(record)).length;
-  const overdueCount = records.filter((record) => isOverdue(record)).length;
-  const avgDaysToReceive = calculateAverageDaysToReceive(records);
-  const avgDaysInProgress = calculateAverageDaysInProgress(records);
-
-  const monthScopeRecords = getCurrentMonthMetricScopeRecords();
-  const receivedThisMonth = monthScopeRecords.filter((record) => isWithinMonth(getIntakeDate(record), today)).length;
-  const closedThisMonthScopeRecords = getClosedThisMonthScopeRecords();
-  const completedThisMonth = countOperationallyClosedThisMonth(closedThisMonthScopeRecords);
-
-  return {
-    statusCounts,
-    statusCountMap,
-    recordsInOpenStagesCount,
-    operationallyClosedCount,
-    pendingRedactionsCount,
-    dueTodayCount,
-    due5Count,
-    due10Count,
-    overdueCount,
-    avgDaysToReceive,
-    avgDaysInProgress,
-    receivedThisMonth,
-    completedThisMonth,
-    closedThisMonthScopeRecords
-  };
-}
-
-function calculateAverageDaysInProgress(records) {
-  const inProgressRecords = records.filter((record) => isInProgressMetricEligible(record));
-  const inProgressDurations = inProgressRecords
-    .map((record) => daysInProgress(record))
-    .filter((days) => Number.isFinite(days));
-
-  return inProgressDurations.length
-    ? Math.round(inProgressDurations.reduce((sum, days) => sum + days, 0) / inProgressDurations.length)
-    : 0;
-}
-
-function calculateAverageDaysToReceive(records) {
-  let validStampedDates = 0;
-  let validDciReceivedDates = 0;
-  let recordsWithBothDates = 0;
-  let recordsExcludedNegativeDifferences = 0;
-  let totalDays = 0;
-  let includedRecords = 0;
-
-  records.forEach((record) => {
-    const stampedByLegalDate = record.date_stamped;
-    const dateDciReceived = record.received_date;
-    const stampedIsValid = stampedByLegalDate instanceof Date && !Number.isNaN(stampedByLegalDate.getTime());
-    const receivedIsValid = dateDciReceived instanceof Date && !Number.isNaN(dateDciReceived.getTime());
-
-    if (stampedIsValid) {
-      validStampedDates += 1;
-    }
-
-    if (receivedIsValid) {
-      validDciReceivedDates += 1;
-    }
-
-    if (!stampedIsValid || !receivedIsValid) {
-      return;
-    }
-
-    recordsWithBothDates += 1;
-
-    const dayDifference = daysBetween(stampedByLegalDate, dateDciReceived);
-    if (!Number.isFinite(dayDifference) || dayDifference < 0) {
-      if (Number.isFinite(dayDifference) && dayDifference < 0) {
-        recordsExcludedNegativeDifferences += 1;
-      }
-      return;
-    }
-
-    totalDays += dayDifference;
-    includedRecords += 1;
-  });
-
-  const averageDays = includedRecords ? Math.round(totalDays / includedRecords) : 0;
-  return {
-    validStampedDates,
-    validDciReceivedDates,
-    recordsWithBothDates,
-    recordsExcludedNegativeDifferences,
-    averageDays
-  };
-}
-
-function logAverageDaysToReceiveSummary(summary) {
-  console.info("Average days to receive validation summary", {
-    resolvedDateStampedByLegalInternalName: state.liveConnection.fieldMap?.dateStampedByLegal || "(unmapped)",
-    recordsWithValidStampedDates: summary.validStampedDates,
-    recordsWithValidDciReceivedDates: summary.validDciReceivedDates,
-    recordsWithBothDates: summary.recordsWithBothDates,
-    recordsExcludedForNegativeDifferences: summary.recordsExcludedNegativeDifferences,
-    calculatedAverageDaysToReceive: summary.averageDays
-  });
-}
-
-function renderWorkUnitSummary() {
-  const records = state.scopedRecords;
-  const monthReference = getSelectedMonthReferenceDate();
-  const monthScopeRecords = getCurrentMonthMetricScopeRecords();
-  const unitsInScope = state.selectedWorkUnit === ALL_WORK_UNITS_OPTION
-    ? buildAvailableWorkUnits(records)
-    : [state.selectedWorkUnit];
-
-  const rows = buildWorkUnitSummaryRows({
-    records,
-    monthScopeRecords,
-    monthReference,
-    unitsInScope
-  });
-
-  if (!rows.length) {
-    elements.workUnitSummaryBody.innerHTML = "<tr><td colspan=\"14\">No work unit workload data available.</td></tr>";
-    return;
-  }
-
-  elements.workUnitSummaryBody.innerHTML = rows.map((item) => `
-    <tr>
-      <td>${escapeHtml(item.workUnit)}</td>
-      <td title="1. NEW">${item.statusCounts[0]}</td>
-      <td title="2. IN PROGRESS">${item.statusCounts[1]}</td>
-      <td title="Pending Redactions">${item.pendingRedactionsCount}</td>
-      <td title="4. WORK UNIT RESPONDED">${item.statusCounts[3]}</td>
-      <td title="Operationally Closed">${item.closedTotal}</td>
-      <td>${item.due10}</td>
-      <td>${item.due5}</td>
-      <td>${item.dueToday}</td>
-      <td>${item.overdue}</td>
-      <td>${item.avgDays}</td>
-      <td>${item.receivedThisMonth}</td>
-      <td>${item.completedThisMonth}</td>
-      <td>${item.total}</td>
-    </tr>
-  `).join("");
-}
-
-function buildWorkUnitSummaryRows({ records, monthScopeRecords, monthReference, unitsInScope }) {
-  const statusColumns = [...KPI_STATUS_ORDER];
-
-  return unitsInScope
-    .map((workUnit) => {
-      const unitRecords = records.filter((record) => recordHasWorkUnit(record, workUnit));
-      const statusCounts = statusColumns.map((status) => unitRecords.filter((record) => statusEquals(record.status, status)).length);
-      const pendingRedactionsCount = countPendingRedactions(unitRecords);
-      const due10 = unitRecords.filter((record) => isDueInTenDays(record)).length;
-      const due5 = unitRecords.filter((record) => isDueInFiveDays(record)).length;
-      const dueToday = unitRecords.filter((record) => isDueToday(record)).length;
-      const overdue = unitRecords.filter((record) => isOverdue(record)).length;
-      const avgDays = calculateAverageDaysInProgress(unitRecords);
-
-      const monthUnitScope = monthScopeRecords.filter((record) => recordHasWorkUnit(record, workUnit));
-      const receivedThisMonth = monthUnitScope.filter((record) => isWithinMonth(getIntakeDate(record), monthReference)).length;
-      const completedThisMonth = monthUnitScope.filter((record) => {
-        if (!isOperationallyClosed(record)) {
-          return false;
-        }
-        return isWithinMonth(getOperationalCloseDate(record), monthReference);
-      }).length;
-
-      const closedTotal = unitRecords.filter((record) => isOperationallyClosed(record)).length;
-      const total = unitRecords.length;
-      return {
-        workUnit,
-        statusCounts,
-        pendingRedactionsCount,
-        closedTotal,
-        due10,
-        due5,
-        dueToday,
-        overdue,
-        avgDays,
-        receivedThisMonth,
-        completedThisMonth,
-        total
-      };
-    })
-    .filter((row) => row.total > 0)
-    .sort((a, b) => b.total - a.total || a.workUnit.localeCompare(b.workUnit));
-}
-
-function renderTrendPanel() {
-  const trendRows = buildTrendRows();
-  if (!trendRows.length) {
-    elements.trendTableBody.innerHTML = "<tr><td colspan=\"3\">No trend data available for current filters.</td></tr>";
-    return;
-  }
-
-  elements.trendTableBody.innerHTML = trendRows.map((row) => `
-    <tr>
-      <td>${escapeHtml(row.label)}</td>
-      <td>${row.received}</td>
-      <td>${row.completed}</td>
-    </tr>
-  `).join("");
-}
-
-function renderCommandAlerts() {
-  const records = state.scopedRecords;
-  const closedThisMonthScopeRecords = getClosedThisMonthScopeRecords();
-
-  const due10 = records.filter((record) => isDueInTenDays(record)).length;
-  const due5 = records.filter((record) => isDueInFiveDays(record)).length;
-  const dueToday = records.filter((record) => isDueToday(record)).length;
-  const overdue = records.filter((record) => isOverdue(record)).length;
-  const respondedWorkUnits = new Set(
-    records
-      .filter((record) => statusEquals(record.status, "4. WORK UNIT RESPONDED"))
-      .flatMap((record) => getWorkUnits(record))
-      .filter(Boolean)
-  );
-  const completedThisMonth = countOperationallyClosedThisMonth(closedThisMonthScopeRecords);
-
-  elements.commandAlerts.innerHTML = `
-    <li class="alert-item"><div class="alert-title">New Requests Awaiting Action</div><div class="alert-value">${countByStatus(records, "1. NEW")}</div></li>
-    <li class="alert-item"><div class="alert-title">Requests Currently In Progress</div><div class="alert-value">${countByStatus(records, "2. IN PROGRESS")}</div></li>
-    <li class="alert-item"><div class="alert-title">Requests Pending Redactions.</div><div class="alert-value">${countPendingRedactions(records)}</div></li>
-    <li class="alert-item"><div class="alert-title">Work Units That Have Responded</div><div class="alert-value">${respondedWorkUnits.size}</div></li>
-    <li class="alert-item"><div class="alert-title">Due in 10 Days</div><div class="alert-value">${due10}</div></li>
-    <li class="alert-item"><div class="alert-title">Due in 5 Days</div><div class="alert-value">${due5}</div></li>
-    <li class="alert-item"><div class="alert-title">Due Today</div><div class="alert-value">${dueToday}</div></li>
-    <li class="alert-item"><div class="alert-title">Overdue</div><div class="alert-value">${overdue}</div></li>
-    <li class="alert-item"><div class="alert-title">Closed This Month</div><div class="alert-value">${completedThisMonth}</div></li>
-  `;
-}
-
-function renderUpcomingDeadlines() {
-  const upcoming = state.scopedRecords
-    .filter((record) => isDeadlineEligible(record))
-    .map((record) => ({
-      ...record,
-      dueInDays: daysUntil(record.due_date)
-    }))
-    .sort((a, b) => a.dueInDays - b.dueInDays);
-
-  if (!upcoming.length) {
-    elements.upcomingDeadlines.innerHTML = "<li class=\"placeholder\">No active deadlines for current filters.</li>";
-    return;
-  }
-
-  elements.upcomingDeadlines.innerHTML = upcoming.map((record) => {
-    const timing = record.dueInDays < 0
-      ? `${Math.abs(record.dueInDays)} day${Math.abs(record.dueInDays) === 1 ? "" : "s"} overdue`
-      : `${record.dueInDays} day${record.dueInDays === 1 ? "" : "s"} remaining`;
-    return `
-      <li class="deadline-item">
-        <strong>${escapeHtml(record.request_id)}</strong>
-        <span>${escapeHtml(record.subject)}</span>
-        <span>${escapeHtml(record.dci_work_unit)} | ${escapeHtml(record.status)}</span>
-        <div class="deadline-meta">
-          <span>${formatDate(record.due_date)}</span>
-          <span>${escapeHtml(timing)}</span>
-        </div>
-      </li>
-    `;
-  }).join("");
-}
-
-function renderRequestTable() {
-  if (!state.filteredRecords.length) {
-    elements.foiaTableBody.innerHTML = "<tr><td colspan=\"8\">No procurement records match your search.</td></tr>";
-    return;
-  }
-
-  elements.foiaTableBody.innerHTML = state.filteredRecords.map((record) => {
-    const recordId = getRecordIdentity(record);
-    const selectedClass = recordId === state.selectedId ? "selected" : "";
-    const statusClass = `status-${statusClassSuffix(record.status)}`;
-    const operationallyClosed = isOperationallyClosed(record);
-    return `
-      <tr data-record-id="${escapeHtml(recordId)}" class="${selectedClass}" tabindex="0">
-        <td>${escapeHtml(record.subject)}</td>
-        <td>${escapeHtml(record.requester || "")}</td>
-        <td>${escapeHtml(record.dci_work_unit)}</td>
-        <td>${escapeHtml(record.assigned_to || "")}</td>
-        <td>${record.received_date ? formatDate(record.received_date) : ""}</td>
-        <td>${operationallyClosed ? "" : (record.due_date ? formatDate(record.due_date) : "")}</td>
-        <td><span class="status-chip ${statusClass}">${escapeHtml(record.status)}</span></td>
-        <td>${formatCurrency(record.procurement_amount)}</td>
-      </tr>
-    `;
-  }).join("");
-
-  Array.from(elements.foiaTableBody.querySelectorAll("tr[data-record-id]")).forEach((row) => {
-    const select = () => {
-      state.selectedId = row.getAttribute("data-record-id");
-      renderRequestTable();
-      renderDetailPanel();
-    };
-
+  elements.procurementTableBody.innerHTML = state.filtered.map((record) => `<tr data-record-id="${escapeHtml(record.id)}" class="${record.id === state.selectedId ? "selected" : ""}" tabindex="0">
+    <td>${escapeHtml(record.requestTitle)}</td><td>${escapeHtml(record.divisions.join(", "))}</td>
+    <td>${escapeHtml(record.workUnit)}</td><td>${escapeHtml(record.liaison)}</td>
+    <td>${escapeHtml(record.submissionDate)}</td><td>${escapeHtml(record.needByDate)}</td>
+    <td>${record.statuses.map((status) => `<span class="status-chip">${escapeHtml(status)}</span>`).join(" ")}</td>
+    <td>${escapeHtml(currency(record.amount))}</td></tr>`).join("");
+  elements.procurementTableBody.querySelectorAll("tr[data-record-id]").forEach((row) => {
+    const select = () => { state.selectedId = row.dataset.recordId; renderTable(); renderDetail(); };
     row.addEventListener("click", select);
     row.addEventListener("keydown", (event) => {
-      if (event.key === "Enter" || event.key === " ") {
-        event.preventDefault();
-        select();
-      }
+      if (event.key === "Enter" || event.key === " ") { event.preventDefault(); select(); }
     });
   });
 }
 
-function renderDetailPanel() {
-  const selected = state.filteredRecords.find((record) => getRecordIdentity(record) === state.selectedId);
-
-  if (!selected) {
-    elements.detailContent.innerHTML = "<p class=\"placeholder\">Select a procurement request to view detailed information.</p>";
+function renderDetail() {
+  const record = state.filtered.find((item) => item.id === state.selectedId);
+  if (!record) {
+    elements.detailContent.innerHTML = '<p class="placeholder">Select a procurement request to view detailed information.</p>';
     return;
   }
-
-  const completed = isDciCompleted(selected);
-  const pendingWithLegal = isPendingWithLegal(selected);
-  const redactionsCompleted = isRedactionsCompleted(selected);
-  const operationallyClosed = isOperationallyClosed(selected);
-  const dueInDays = daysUntil(selected.due_date);
-  const milestoneDays = daysToOperationalMilestone(selected);
   const details = [
-    ["Procurement Number", selected.request_id],
-    ["Request Title", selected.subject],
-    ["Division", selected.requester || "N/A"],
-    ["Work Unit", selected.dci_work_unit],
-    ["Assigned Liaison", selected.assigned_to || "N/A"],
-    ["Exact Status", selected.status]
+    ["ID", record.id], ["Title", record.title], ["Request Title", record.requestTitle],
+    ["Division", record.divisions.join(", ")], ["Bureau/Section/Troop/Zone/Lab/Work Unit", record.workUnit],
+    ["Assigned Liaison", record.liaison], ["Procurement Status", record.statuses.join(", ")],
+    ["In Progress/Complete", record.progress], ["Submission Date", record.submissionDate],
+    ["Need by Date", record.needByDate], ["Overdue", record.overdue],
+    ["Days Left", record.daysLeft === null ? "" : record.daysLeft], ["Fiscal Year", record.fiscalYear],
+    ["Amount", currency(record.amount)], ["Address for Delivery or Use", record.deliveryAddress],
+    ["Procurement Purpose", record.purpose], ["Request Description", record.description],
+    ["Additional Aspects", record.additionalAspects], ["Requisition Number", record.requisition],
+    ["SAP Number", record.sap], ["EMF Number", record.emf], ["Notes/Comments", record.notes], ["Modified", record.modified]
   ];
-
-  if (selected.received_date) {
-    details.push(["Submission Date", formatDate(selected.received_date)]);
-  }
-
-  if (!operationallyClosed && selected.due_date) {
-    details.push(["Need By Date", `${formatDate(selected.due_date)} (${formatDueIn(selected, dueInDays)})`]);
-  } else if (pendingWithLegal && selected.due_date) {
-    details.push(["Need By Date", formatDate(selected.due_date)]);
-  }
-    if (selected.procurement_amount) {
-      details.push(["Amount", formatCurrency(selected.procurement_amount)]);
-    }
-
-    if (selected.mrfAmount) {
-      details.push(["MRF Amount", formatCurrency(selected.mrfAmount)]);
-    }
-
-    if (selected.fiscalYear) {
-      details.push(["Fiscal Year", selected.fiscalYear]);
-    }
-
-    if (selected.email) {
-      details.push(["Requestor Email", selected.email]);
-    }
-
-    if (selected.fullName) {
-      details.push(["Requestor Name", selected.fullName]);
-    }
-
-    if (selected.deliveryAddress) {
-      details.push(["Delivery Address", selected.deliveryAddress]);
-    }
-
-    if (selected.procurementPurpose) {
-      details.push(["Procurement Purpose", selected.procurementPurpose]);
-    }
-
-    if (selected.description) {
-      details.push(["Description", selected.description]);
-    }
-
-    if (selected.additionalConsiderations) {
-      details.push(["Additional Considerations", selected.additionalConsiderations]);
-    }
-
-    if (selected.requisitionNumber) {
-      details.push(["Requisition Number", selected.requisitionNumber]);
-    }
-
-    if (selected.emfNumber) {
-      details.push(["EMF Number", selected.emfNumber]);
-    }
-
-  if (operationallyClosed && selected.closed_date) {
-    details.push(["Date Closed", formatDate(selected.closed_date)]);
-  }
-
-  if (pendingWithLegal) {
-    details.push(["Days to Pending Legal", formatNumericMetric(milestoneDays)]);
-  } else if (completed) {
-    details.push(["Days to Complete", formatNumericMetric(milestoneDays)]);
-  } else if (redactionsCompleted) {
-    details.push(["Days to Redactions Complete", formatNumericMetric(milestoneDays)]);
-  } else {
-    details.push(["Days In Progress", formatNumericMetric(daysInProgress(selected))]);
-  }
-
-  if (selected.assigned_to) {
-    details.push(["Assigned To", selected.assigned_to]);
-  }
-  if (selected.response) {
-    details.push(["Response", selected.response]);
-  }
-  if (selected.crimepad_case) {
-    details.push(["CRIMEPAD Case #", selected.crimepad_case]);
-  }
-  if (selected.tracs_case) {
-    details.push(["TRACS Case #", selected.tracs_case]);
-  }
-  if (selected.other_case) {
-    details.push(["Other Case #", selected.other_case]);
-  }
-  if (selected.notes) {
-    details.push(["Notes", selected.notes]);
-  }
-  if (selected.last_update) {
-    details.push(["Last Update", formatDate(selected.last_update)]);
-  }
-
-  elements.detailContent.innerHTML = `
-    <h3>${escapeHtml(selected.request_id)}</h3>
-    <div class="detail-grid">
-      ${details.map(([label, value]) => `<span class="detail-label">${escapeHtml(label)}</span><span>${escapeHtml(value)}</span>`).join("")}
-    </div>
-  `;
+  elements.detailContent.innerHTML = `<h3>${escapeHtml(record.requestTitle)}</h3><div class="detail-grid">${details.map(([label, value]) => `<span class="detail-label">${escapeHtml(label)}</span><span>${escapeHtml(value)}</span>`).join("")}</div>`;
 }
 
-function normalizeRecord(record) {
-  const requestTitle = String(record.requestTitle || record.title || record.subject || "").trim();
-  const division = String(record.division || record.requester || "").trim();
-  const liaison = String(record.assignedLiaison || record.assigned_to || "").trim();
-  const requisitionNumber = String(record.requisitionNumber || record.request_id || "").trim();
-  const workUnitSource = record.workUnit || record.dci_work_unit || record.work_unit || record.workUnits;
-  const workUnits = getWorkUnits(workUnitSource || record);
-  const workUnit = getWorkUnitDisplay(workUnits);
-  const dateClosed = parseDate(record.dateClosed || record.closed_date);
-  const parsedSubmissionDate = parseDate(record.submissionDate || record.received_date);
-  const parsedNeedByDate = parseDate(record.needByDate || record.due_date);
-  const normalizedAmount = parseCurrencyToNumber(record.amount ?? record.procurement_amount);
-  const normalizedMrfAmount = parseCurrencyToNumber(record.mrfAmount ?? record.mrf_amount);
-  const normalizedFiscalYear = normalizeFiscalYearValue(record.fiscalYear);
-
-  return {
-    ...record,
-    id: String(record.id || record.item_id || "").trim(),
-    request_id: requisitionNumber || requestTitle || "Not Assigned",
-    workUnits,
-    workUnit,
-    dci_work_unit: workUnit,
-    status: normalizeDisplayStatus(record.status),
-    requester: division || record.requester || "",
-    subject: requestTitle || record.subject || "Not Assigned",
-    assigned_to: liaison || record.assigned_to || "",
-    received_date: parsedSubmissionDate,
-    date_stamped: parseDate(record.date_stamped),
-    created_date: parseDate(record.created_date),
-    due_date: parsedNeedByDate,
-    last_update: parseDate(record.last_update),
-    submissionDate: parsedSubmissionDate,
-    needByDate: parsedNeedByDate,
-    division: division || record.requester || "",
-    assignedLiaison: liaison || record.assigned_to || "",
-    requestTitle: requestTitle || record.subject || "",
-    fiscalYear: normalizedFiscalYear,
-    email: String(record.email || "").trim(),
-    fullName: String(record.fullName || "").trim(),
-    deliveryAddress: String(record.deliveryAddress || "").trim(),
-    procurementPurpose: String(record.procurementPurpose || "").trim(),
-    description: String(record.description || "").trim(),
-    additionalConsiderations: String(record.additionalConsiderations || "").trim(),
-    requisitionNumber,
-    emfNumber: String(record.emfNumber || "").trim(),
-    overdue: Boolean(record.overdue),
-    amount: normalizedAmount,
-    mrf_amount: normalizedMrfAmount,
-    mrfAmount: normalizedMrfAmount,
-    procurement_amount: normalizedAmount,
-    dateClosed,
-    closed_date: dateClosed
-  };
-}
-
-function normalizeWorkUnit(value) {
-  return getWorkUnitDisplay(getWorkUnits(value));
-}
-
-function logFoiaNumberValidationSummary(items, records) {
-  const recordsWithPopulatedTitle = items.filter((item) => {
-    const title = normalizeGraphFieldText(item?.fields?.Title);
-    return Boolean(title);
-  }).length;
-  const blankTitleRecords = items.filter((item) => !normalizeGraphFieldText(item?.fields?.Title)).length;
-  const recordsShowingNotAssigned = records.filter((record) => String(record.request_id || "").trim() === "Not Assigned").length;
-  const recordsUsingGeneratedPlaceholders = records.filter((record) => /^ITEM-\d+$/i.test(String(record.request_id || "").trim())).length;
-
-  console.info("FOIA number validation summary", {
-    totalRecords: items.length,
-    recordsWithTitlePopulated: recordsWithPopulatedTitle,
-    blankTitleRecords,
-    recordsShowingNotAssigned,
-    recordsStillUsingItemGeneratedPlaceholders: recordsUsingGeneratedPlaceholders
+function attachEvents() {
+  const actions = { signin: signIn, continue: continueSignIn, retry: refresh, signout: signOut };
+  [elements.loginSignInButton, elements.authSecondaryButton].forEach((button) => button.addEventListener("click", () => {
+    if (actions[button.dataset.action]) void actions[button.dataset.action]();
+  }));
+  elements.signOutButton.addEventListener("click", () => { void signOut(); });
+  elements.refreshNowButton.addEventListener("click", () => { void refresh(); });
+  elements.darkModeToggle.addEventListener("click", () => {
+    document.body.classList.toggle("dark");
+    const dark = document.body.classList.contains("dark");
+    elements.darkModeToggle.setAttribute("aria-pressed", String(dark));
+    elements.darkModeToggle.textContent = dark ? "Light Mode" : "Dark Mode";
+  });
+  [elements.tableWorkUnitFilter, elements.workUnitFilter, elements.tableStatusFilter, elements.statusFilter,
+    elements.timePeriodFilter, elements.customStartDate, elements.customEndDate, elements.tableReceivedSort].forEach((element) => element.addEventListener("change", render));
+  elements.searchInput.addEventListener("input", render);
+  elements.clearFiltersButton.addEventListener("click", () => {
+    elements.tableWorkUnitFilter.value = all.division;
+    elements.workUnitFilter.value = all.workUnit;
+    elements.tableStatusFilter.value = all.liaison;
+    elements.statusFilter.value = all.status;
+    elements.timePeriodFilter.value = all.year;
+    elements.customStartDate.value = "";
+    elements.customEndDate.value = "";
+    elements.searchInput.value = "";
+    render();
+  });
+  elements.exportMenuButton.addEventListener("click", () => setMenuOpen(elements.exportMenu.hidden));
+  elements.exportMenuButton.addEventListener("keydown", (event) => {
+    if (["ArrowDown", "Enter", " "].includes(event.key)) { event.preventDefault(); setMenuOpen(true, true); }
+  });
+  elements.exportMenu.addEventListener("click", (event) => {
+    const button = event.target.closest(".export-menu-item");
+    if (button) { setMenuOpen(false); exportData(button.dataset.exportAction); }
+  });
+  elements.exportMenu.addEventListener("keydown", (event) => {
+    const items = [...elements.exportMenu.querySelectorAll(".export-menu-item")];
+    if (event.key === "Escape") { event.preventDefault(); setMenuOpen(false); elements.exportMenuButton.focus(); return; }
+    if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key) || !items.length) return;
+    event.preventDefault();
+    const current = items.indexOf(document.activeElement);
+    const index = event.key === "Home" ? 0 : event.key === "End" ? items.length - 1
+      : (current + (event.key === "ArrowDown" ? 1 : -1) + items.length) % items.length;
+    items[index].focus();
+  });
+  document.addEventListener("click", (event) => {
+    if (!elements.exportMenu.hidden && !elements.exportMenu.contains(event.target) && !elements.exportMenuButton.contains(event.target)) setMenuOpen(false);
+  });
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && !elements.exportMenu.hidden) { setMenuOpen(false); elements.exportMenuButton.focus(); }
   });
 }
 
-function normalizeDisplayStatus(status) {
-  const value = String(status || "").trim();
-  if (!value) {
-    return "Unknown";
-  }
-  return value;
+function positionMenu() {
+  const rect = elements.exportMenuButton.getBoundingClientRect();
+  const width = elements.exportMenu.offsetWidth || 228;
+  const height = elements.exportMenu.offsetHeight;
+  elements.exportMenu.style.left = `${Math.max(8, Math.min(rect.right - width, document.documentElement.clientWidth - width - 8))}px`;
+  elements.exportMenu.style.top = `${rect.bottom + height + 4 > window.innerHeight - 8 ? Math.max(8, rect.top - height - 4) : rect.bottom + 4}px`;
 }
 
-function normalizeStatus(status) {
-  return String(status || "")
-    .trim()
-    .toLowerCase()
-    .replace(/^\d+\s*\.\s*/, "")
-    .replace(/\s+/g, " ");
-}
-
-function statusKey(value) {
-  return String(value || "")
-    .trim()
-    .toLowerCase()
-    .replace(/^(\d+)\s*\.\s*/, "$1. ")
-    .replace(/\s+/g, " ");
-}
-
-function statusEquals(a, b) {
-  return statusKey(a) === statusKey(b);
-}
-
-function startOfToday() {
-  return today;
-}
-
-function isDciCompleted(record) {
-  const status = typeof record === "object" && record !== null ? record.status : record;
-  const normalized = normalizeStatus(status);
-  return normalized === "dci completed" || normalized === "complete" || normalized === "completed";
-}
-
-function isPendingWithLegal(record) {
-  const status = typeof record === "object" && record !== null ? record.status : record;
-  const normalized = normalizeStatus(status);
-  return normalized === "pending with legal" || normalized === "pending liaison review";
-}
-
-function isRedactionsCompleted(record) {
-  const status = typeof record === "object" && record !== null ? record.status : record;
-  return normalizeStatus(status) === "redactions completed";
-}
-
-function isOperationallyClosed(record) {
-  const rawStatus = typeof record === "object" && record !== null ? record.status : record;
-  const status = normalizeStatus(rawStatus);
-
-  return (
-    status === "pending with legal"
-    || status === "dci completed"
-    || status === "redactions completed"
-    || status === "complete"
-    || status === "completed"
-  );
-}
-
-function isOpenStageStatus(status) {
-  return Array.from(OPEN_STAGE_STATUSES).some((knownStatus) => statusEquals(status, knownStatus));
-}
-
-function isCompletedStatus(status) {
-  return isOperationallyClosed(status);
-}
-
-function isDeadlineEligible(record) {
-  return hasValidDueDate(record) && !isOperationallyClosed(record);
-}
-
-function isDueToday(record) {
-  return isDeadlineEligible(record) && daysUntil(record.due_date) === 0;
-}
-
-function isDueInFiveDays(record) {
-  if (!isDeadlineEligible(record)) {
-    return false;
-  }
-  const delta = daysUntil(record.due_date);
-  return delta >= 1 && delta <= 5;
-}
-
-function isDueInTenDays(record) {
-  if (!isDeadlineEligible(record)) {
-    return false;
-  }
-  const delta = daysUntil(record.due_date);
-  return delta >= 6 && delta <= 10;
-}
-
-function isOverdue(record) {
-  if (record?.overdue === true) {
-    return true;
-  }
-  const dueDate = parseDate(record?.dueDate || record?.due_date);
-  return Boolean(dueDate) && dueDate < startOfToday() && !isOperationallyClosed(record);
-}
-
-function isInProgressMetricEligible(record) {
-  return !isOperationallyClosed(record);
-}
-
-function getIntakeDate(record) {
-  return record.received_date || record.date_stamped || record.created_date || null;
-}
-
-function getProgressStartDate(record) {
-  return record.received_date || record.date_stamped || record.created_date || null;
-}
-
-function getRecordTimeFilterDate(record) {
-  if (isOperationallyClosed(record)) {
-    return getOperationalCloseDate(record);
-  }
-  return getIntakeDate(record);
-}
-
-function getTimePeriodRange(period) {
-  if (!period || period === ALL_TIME_OPTION) {
-    return { start: null, end: null };
-  }
-
-  const end = today;
-  if (!end) {
-    return { start: null, end: null };
-  }
-
-  if (period === "THIS_MONTH") {
-    const start = new Date(end.getFullYear(), end.getMonth(), 1);
-    return { start: startOfDay(start), end };
-  }
-
-  if (period === "LAST_30_DAYS") {
-    return { start: addDays(end, -29), end };
-  }
-
-  if (period === "LAST_90_DAYS") {
-    return { start: addDays(end, -89), end };
-  }
-
-  if (period === "THIS_YEAR") {
-    const start = new Date(end.getFullYear(), 0, 1);
-    return { start: startOfDay(start), end };
-  }
-
-  return { start: null, end: null };
-}
-
-function getCustomDateRange(startValue, endValue) {
-  const start = parseDate(startValue);
-  const end = parseDate(endValue);
-  if (start && end && start > end) {
-    return { start: end, end: start };
-  }
-  return { start, end };
-}
-
-function recordMatchesDateRange(record, start, end) {
-  if (!start && !end) {
-    return true;
-  }
-  const date = getRecordTimeFilterDate(record);
-  if (!(date instanceof Date) || Number.isNaN(date.getTime())) {
-    return false;
-  }
-  if (start && date < start) {
-    return false;
-  }
-  if (end && date > end) {
-    return false;
-  }
-  return true;
-}
-
-function addDays(date, amount) {
-  const next = new Date(date);
-  next.setDate(next.getDate() + amount);
-  return startOfDay(next);
-}
-
-function getOperationalCloseDate(record) {
-  if (!isOperationallyClosed(record)) {
-    return null;
-  }
-
-  const dateClosed = parseDate(record?.dateClosed || record?.closed_date);
-  return dateClosed || null;
-}
-
-function daysToOperationalMilestone(record) {
-  const opened = getProgressStartDate(record);
-  if (!(opened instanceof Date) || Number.isNaN(opened.getTime())) {
-    return Number.NaN;
-  }
-
-  const closedStageDate = getOperationalCloseDate(record);
-  if (!(closedStageDate instanceof Date) || Number.isNaN(closedStageDate.getTime())) {
-    return Number.NaN;
-  }
-
-  return Math.max(0, daysBetween(opened, closedStageDate));
-}
-
-function isWithinMonth(date, referenceDate) {
-  if (!(date instanceof Date) || Number.isNaN(date.getTime())) {
-    return false;
-  }
-  if (!(referenceDate instanceof Date) || Number.isNaN(referenceDate.getTime())) {
-    return false;
-  }
-  return date.getMonth() === referenceDate.getMonth() && date.getFullYear() === referenceDate.getFullYear();
-}
-
-function statusClassSuffix(status) {
-  return String(status || "")
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "") || "unknown";
-}
-
-function formatNumericMetric(value) {
-  return Number.isFinite(value) ? String(value) : "N/A";
-}
-
-function countByStatus(records, statusLabel) {
-  return records.filter((record) => {
-    const statusText = String(record.status || "").trim();
-    if (!statusText || statusKey(statusText) === "unknown") {
-      return false;
-    }
-    return statusEquals(statusText, statusLabel);
-  }).length;
-}
-
-function isPendingRedactions(record) {
-  const status = typeof record === "object" && record !== null ? record.status : record;
-  return PENDING_REDACTIONS_STATUSES.has(normalizeStatus(status));
-}
-
-function countPendingRedactions(records) {
-  return records.filter((record) => isPendingRedactions(record)).length;
-}
-
-function hasValidDueDate(record) {
-  return record.due_date instanceof Date && !Number.isNaN(record.due_date.getTime());
-}
-
-function daysInProgress(record) {
-  if (!isInProgressMetricEligible(record)) {
-    return Number.NaN;
-  }
-  const startDate = getProgressStartDate(record);
-  if (!(startDate instanceof Date) || Number.isNaN(startDate.getTime())) {
-    return Number.NaN;
-  }
-  return Math.max(0, daysBetween(startDate, today));
-}
-
-function getCurrentMonthMetricScopeRecords() {
-  const customRange = getCustomDateRange(state.customStartDate, state.customEndDate);
-
-  return state.records.filter((record) => {
-    if (state.selectedWorkUnit !== ALL_WORK_UNITS_OPTION && !recordHasWorkUnit(record, state.selectedWorkUnit)) {
-      return false;
-    }
-    if (state.selectedStatus !== ALL_STATUSES_OPTION && !statusEquals(record.status, state.selectedStatus)) {
-      return false;
-    }
-    if (!recordMatchesFiscalYear(record, state.selectedTimePeriod)) {
-      return false;
-    }
-    if (!recordMatchesDateRange(record, customRange.start, customRange.end)) {
-      return false;
-    }
-    return true;
-  });
-}
-
-function getClosedThisMonthScopeRecords() {
-  return state.scopedRecords;
-}
-
-function getSelectedMonthReferenceDate() {
-  const customRange = getCustomDateRange(state.customStartDate, state.customEndDate);
-  return customRange.end || customRange.start || today;
-}
-
-function isDateInSelectedMonth(value) {
-  const date = parseDate(value);
-  if (!date) {
-    return false;
-  }
-  const monthReference = getSelectedMonthReferenceDate();
-  return date.getFullYear() === monthReference.getFullYear() && date.getMonth() === monthReference.getMonth();
-}
-
-function countOperationallyClosedThisMonth(records) {
-  return records.filter((record) => {
-    if (!isOperationallyClosed(record)) {
-      return false;
-    }
-    const closeDate = getOperationalCloseDate(record);
-    return isDateInSelectedMonth(closeDate);
-  }).length;
-}
-
-function logClosedThisMonthDiagnostics(records, closedThisMonthValue) {
-  const pendingWithLegalRecords = records.filter((record) => isPendingWithLegal(record));
-  const dciCompletedRecords = records.filter((record) => isDciCompleted(record));
-  const redactionsCompletedRecords = records.filter((record) => isRedactionsCompleted(record));
-
-  const pendingWithLegalWithValidCloseDate = pendingWithLegalRecords.filter((record) => Boolean(getOperationalCloseDate(record))).length;
-  const dciCompletedWithValidCloseDate = dciCompletedRecords.filter((record) => Boolean(getOperationalCloseDate(record))).length;
-  const redactionsCompletedWithValidCloseDate = redactionsCompletedRecords.filter((record) => Boolean(getOperationalCloseDate(record))).length;
-
-  const pendingWithLegalMissingCloseDate = pendingWithLegalRecords.length - pendingWithLegalWithValidCloseDate;
-  const redactionsCompletedMissingCloseDate = redactionsCompletedRecords.length - redactionsCompletedWithValidCloseDate;
-
-  const operationallyClosedRecords = records.filter((record) => isOperationallyClosed(record));
-  const closedRecordsMissingUsableCloseDate = operationallyClosedRecords.filter((record) => !getOperationalCloseDate(record)).length;
-  const operationallyClosedInCurrentMonth = operationallyClosedRecords.filter((record) => {
-    const closeDate = getOperationalCloseDate(record);
-    return isDateInSelectedMonth(closeDate);
-  }).length;
-
-  console.info("Closed This Month KPI diagnostics", {
-    totalPendingWithLegalRecords: pendingWithLegalRecords.length,
-    pendingWithLegalRecordsWithValidStatusDate: pendingWithLegalWithValidCloseDate,
-    pendingWithLegalRecordsMissingStatusDate: pendingWithLegalMissingCloseDate,
-    totalDciCompletedRecords: dciCompletedRecords.length,
-    dciCompletedRecordsWithValidDateClosed: dciCompletedWithValidCloseDate,
-    totalRedactionsCompletedRecords: redactionsCompletedRecords.length,
-    redactionsCompletedRecordsWithValidStatusDate: redactionsCompletedWithValidCloseDate,
-    redactionsCompletedRecordsMissingStatusDate: redactionsCompletedMissingCloseDate,
-    operationallyClosedRecordsInCurrentMonth: operationallyClosedInCurrentMonth,
-    closedThisMonthKpiValue: closedThisMonthValue
-  });
-
-  console.info(`Closed records missing a usable close date: ${closedRecordsMissingUsableCloseDate}`);
-}
-
-function getTimePeriodLabel(value) {
-  if (!value || value === ALL_TIME_OPTION) {
-    return "all fiscal years";
-  }
-  return value;
-}
-
-function buildFilterSummaryText() {
-  const statusLabel = state.selectedStatus === ALL_STATUSES_OPTION ? "all statuses" : state.selectedStatus;
-  const workUnitLabel = state.selectedWorkUnit === ALL_WORK_UNITS_OPTION ? "all requesting work units" : state.selectedWorkUnit;
-
-  let periodLabel = getTimePeriodLabel(state.selectedTimePeriod);
-  if (state.customStartDate || state.customEndDate) {
-    const start = state.customStartDate || "earliest";
-    const end = state.customEndDate || "today";
-    periodLabel = `${start} to ${end}`;
-  }
-
-  return `Showing ${statusLabel} requests for ${workUnitLabel} during ${periodLabel}.`;
-}
-
-function buildTrendRows() {
-  const customRange = getCustomDateRange(state.customStartDate, state.customEndDate);
-  const currentMonthEnd = getCurrentMonthEnd();
-
-  const baseRecords = state.records.filter((record) => {
-    if (state.selectedWorkUnit !== ALL_WORK_UNITS_OPTION && !recordHasWorkUnit(record, state.selectedWorkUnit)) {
-      return false;
-    }
-    if (state.selectedStatus !== ALL_STATUSES_OPTION && !statusEquals(record.status, state.selectedStatus)) {
-      return false;
-    }
-    if (!recordMatchesFiscalYear(record, state.selectedTimePeriod)) {
-      return false;
-    }
-    return true;
-  });
-
-  const buckets = new Map();
-  const upsertBucket = (date) => {
-    const key = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}`;
-    if (!buckets.has(key)) {
-      buckets.set(key, {
-        key,
-        label: date.toLocaleDateString("en-US", { month: "short", year: "numeric" }),
-        received: 0,
-        completed: 0
-      });
-    }
-    return buckets.get(key);
-  };
-
-  baseRecords.forEach((record) => {
-    const receivedDate = record.received_date;
-    if (receivedDate instanceof Date && !Number.isNaN(receivedDate.getTime())) {
-      if (
-        recordMatchesDateRangeByDate(receivedDate, customRange.start, customRange.end) &&
-        recordMatchesDateRangeByDate(receivedDate, null, currentMonthEnd)
-      ) {
-        upsertBucket(receivedDate).received += 1;
-      }
-    }
-
-    const operationalClosedDate = getOperationalCloseDate(record);
-    if (isOperationallyClosed(record) && operationalClosedDate instanceof Date && !Number.isNaN(operationalClosedDate.getTime())) {
-      if (
-        recordMatchesDateRangeByDate(operationalClosedDate, customRange.start, customRange.end) &&
-        recordMatchesDateRangeByDate(operationalClosedDate, null, currentMonthEnd)
-      ) {
-        upsertBucket(operationalClosedDate).completed += 1;
-      }
-    }
-  });
-
-  return Array.from(buckets.values()).sort((a, b) => a.key.localeCompare(b.key));
-}
-
-function recordMatchesDateRangeByDate(date, start, end) {
-  if (!(date instanceof Date) || Number.isNaN(date.getTime())) {
-    return false;
-  }
-  if (start && date < start) {
-    return false;
-  }
-  if (end && date > end) {
-    return false;
-  }
-  return true;
-}
-
-function getCurrentMonthEnd() {
-  return startOfDay(new Date(today.getFullYear(), today.getMonth() + 1, 0));
-}
-
-function parseDate(value) {
-  if (!value) {
-    return null;
-  }
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) {
-    return null;
-  }
-  return startOfDay(date);
-}
-
-function startOfDay(date) {
-  if (!(date instanceof Date) || Number.isNaN(date.getTime())) {
-    return null;
-  }
-  const copy = new Date(date);
-  copy.setHours(0, 0, 0, 0);
-  return copy;
-}
-
-function daysBetween(first, second) {
-  if (!(first instanceof Date) || Number.isNaN(first.getTime()) || !(second instanceof Date) || Number.isNaN(second.getTime())) {
-    return 0;
-  }
-  const millisecondsPerDay = 86400000;
-  return Math.round((startOfDay(second) - startOfDay(first)) / millisecondsPerDay);
-}
-
-function daysUntil(date) {
-  if (!(date instanceof Date) || Number.isNaN(date.getTime())) {
-    return Number.POSITIVE_INFINITY;
-  }
-  return daysBetween(startOfToday(), date);
-}
-
-function formatDate(date) {
-  if (!(date instanceof Date) || Number.isNaN(date.getTime())) {
-    return "N/A";
-  }
-  return date.toLocaleDateString("en-US", {
-    month: "short",
-    day: "2-digit",
-    year: "numeric"
-  });
-}
-
-function formatDueIn(record, days) {
-  if (!Number.isFinite(days)) {
-    return "Due date unavailable";
-  }
-  if (isOverdue(record)) {
-    return `${Math.abs(days)} day${Math.abs(days) === 1 ? "" : "s"} overdue`;
-  }
-  if (days === 0) {
-    return "Due today";
-  }
-  return `Due in ${days} day${days === 1 ? "" : "s"}`;
-}
-
-function formatDueInShort(record, days) {
-  if (!Number.isFinite(days)) {
-    return "N/A";
-  }
-  if (isOverdue(record)) {
-    return `${Math.abs(days)} overdue`;
-  }
-  if (days === 0) {
-    return "Due today";
-  }
-  return String(days);
-}
-
-function logDueDateValidationSummary(records) {
-  const recordsWithValidDueDates = records.filter((record) => hasValidDueDate(record)).length;
-  const dciCompletedRecords = records.filter((record) => isDciCompleted(record)).length;
-  const pendingWithLegalRecords = records.filter((record) => isPendingWithLegal(record)).length;
-  const redactionsCompletedRecords = records.filter((record) => isRedactionsCompleted(record)).length;
-  const nonCompletedPastDueRecords = records.filter((record) => {
-    if (!hasValidDueDate(record) || isOperationallyClosed(record)) {
-      return false;
-    }
-    return parseDate(record.due_date) < startOfToday();
-  }).length;
-  const finalOverdueCount = records.filter((record) => isOverdue(record)).length;
-
-  console.info("Due date validation summary", {
-    totalRecordsWithValidDueDates: recordsWithValidDueDates,
-    recordsWithStatusPendingWithLegal: pendingWithLegalRecords,
-    recordsWithStatusDciCompleted: dciCompletedRecords,
-    recordsWithStatusRedactionsCompleted: redactionsCompletedRecords,
-    nonOperationallyClosedRecordsWithPastDueDates: nonCompletedPastDueRecords,
-    finalOverdueCount
-  });
-}
-
-function logOperationalClosureValidationSummary(records) {
-  const pendingWithLegalRecords = records.filter((record) => isPendingWithLegal(record));
-  const dciCompletedRecords = records.filter((record) => isDciCompleted(record));
-  const redactionsCompletedRecords = records.filter((record) => isRedactionsCompleted(record));
-  const operationallyClosedRecords = records.filter((record) => isOperationallyClosed(record));
-  const operationallyClosedRemovedFromUpcoming = operationallyClosedRecords.filter((record) => hasValidDueDate(record)).length;
-  const finalUpcomingCount = records.filter((record) => isDeadlineEligible(record)).length;
-  const finalOverdueCount = records.filter((record) => isOverdue(record)).length;
-
-  console.info("Operational status validation summary", {
-    pendingWithLegalRecords: pendingWithLegalRecords.length,
-    dciCompletedRecords: dciCompletedRecords.length,
-    redactionsCompletedRecords: redactionsCompletedRecords.length,
-    operationallyClosedRecords: operationallyClosedRecords.length,
-    operationallyClosedRecordsRemovedFromUpcomingDeadlines: operationallyClosedRemovedFromUpcoming,
-    finalUpcomingDeadlinesCount: finalUpcomingCount,
-    finalOverdueCount
-  });
-}
-
-function isExportMenuOpen() {
-  return Boolean(elements.exportMenu && !elements.exportMenu.hidden);
-}
-
-function getExportMenuItems() {
-  if (!elements.exportMenu) {
-    return [];
-  }
-  return Array.from(elements.exportMenu.querySelectorAll(".export-menu-item"));
-}
-
-function setExportMenuOpen(open, options = {}) {
-  if (!elements.exportMenu || !elements.exportMenuButton) {
-    return;
-  }
-
-  const shouldOpen = Boolean(open);
-
-   if (shouldOpen) {
-    moveExportMenuToBody();
+function setMenuOpen(open, focus = false) {
+  if (open) {
+    menuHome = elements.exportMenu.parentElement;
+    menuNextSibling = elements.exportMenu.nextSibling;
+    document.body.appendChild(elements.exportMenu);
     elements.exportMenu.classList.add("export-menu--floating");
   }
-
-  elements.exportMenu.hidden = !shouldOpen;
-  elements.exportMenuButton.setAttribute("aria-expanded", String(shouldOpen));
-
-  if (!shouldOpen) {
-    window.removeEventListener("resize", positionFloatingExportMenu);
-    window.removeEventListener("scroll", positionFloatingExportMenu, true);
+  elements.exportMenu.hidden = !open;
+  elements.exportMenuButton.setAttribute("aria-expanded", String(open));
+  if (open) {
+    positionMenu();
+    window.addEventListener("resize", positionMenu);
+    window.addEventListener("scroll", positionMenu, true);
+    if (focus) elements.exportMenu.querySelector(".export-menu-item")?.focus();
+  } else {
+    window.removeEventListener("resize", positionMenu);
+    window.removeEventListener("scroll", positionMenu, true);
     elements.exportMenu.classList.remove("export-menu--floating");
-    moveExportMenuBackHome();
-    return;
-  }
-
-  positionFloatingExportMenu();
-  window.addEventListener("resize", positionFloatingExportMenu);
-  window.addEventListener("scroll", positionFloatingExportMenu, true);
-
-  const menuItems = getExportMenuItems();
-  if (!menuItems.length) {
-    return;
-  }
-
-  if (options.focusFirst) {
-    menuItems[0].focus();
+    if (menuHome) menuHome.insertBefore(elements.exportMenu, menuNextSibling?.parentNode === menuHome ? menuNextSibling : null);
   }
 }
 
-function moveExportMenuToBody() {
-  if (!elements.exportMenu || !elements.exportMenuButton) {
-    return;
-  }
+const exportColumns = [
+  ["ID", (r) => r.id], ["Title", (r) => r.title], ["Request Title", (r) => r.requestTitle],
+  ["Division", (r) => r.divisions.join(", ")], ["Work Unit", (r) => r.workUnit], ["Assigned Liaison", (r) => r.liaison],
+  ["Submission Date", (r) => r.submissionDate], ["Need by Date", (r) => r.needByDate],
+  ["Procurement Status", (r) => r.statuses.join(", ")], ["In Progress/Complete", (r) => r.progress],
+  ["Overdue", (r) => r.overdue], ["Days Left", (r) => r.daysLeft], ["Fiscal Year", (r) => r.fiscalYear],
+  ["Amount", (r) => r.amount], ["Requisition Number", (r) => r.requisition], ["SAP Number", (r) => r.sap],
+  ["EMF Number", (r) => r.emf], ["Notes/Comments", (r) => r.notes]
+];
 
-  if (!exportMenuHomeParent) {
-    exportMenuHomeParent = elements.exportMenu.parentElement;
-    exportMenuHomeNextSibling = elements.exportMenu.nextSibling;
+function appendSheet(workbook, name, rows, used) {
+  let base = String(name).replace(/[\\/?*[\]:]/g, " ").replace(/^'+|'+$/g, "").trim() || "Sheet";
+  base = base.slice(0, 31);
+  let candidate = base;
+  let index = 2;
+  while (used.has(candidate.toLowerCase())) {
+    const suffix = ` (${index++})`;
+    candidate = base.slice(0, 31 - suffix.length) + suffix;
   }
-
-  if (elements.exportMenu.parentElement !== document.body) {
-    document.body.appendChild(elements.exportMenu);
-  }
+  used.add(candidate.toLowerCase());
+  const sheet = window.XLSX.utils.aoa_to_sheet(rows);
+  sheet["!autofilter"] = { ref: sheet["!ref"] };
+  sheet["!freeze"] = { xSplit: 0, ySplit: 1, topLeftCell: "A2", activePane: "bottomLeft", state: "frozen" };
+  sheet["!cols"] = (rows[0] || []).map((_, index) => ({
+    wch: Math.max(10, Math.min(58, rows.reduce((width, row) => Math.max(width, String(row[index] ?? "").length + 2), 0)))
+  }));
+  (rows[0] || []).forEach((_, index) => {
+    const cell = sheet[window.XLSX.utils.encode_cell({ r: 0, c: index })];
+    if (cell) cell.s = {
+      fill: { patternType: "solid", fgColor: { rgb: "0B2C4A" } },
+      font: { color: { rgb: "FFFFFF" }, bold: true },
+      border: { bottom: { style: "medium", color: { rgb: "B38728" } } },
+      alignment: { horizontal: "left", vertical: "center" }
+    };
+  });
+  window.XLSX.utils.book_append_sheet(workbook, sheet, candidate);
 }
 
-function moveExportMenuBackHome() {
-  if (!elements.exportMenu || !exportMenuHomeParent) {
-    return;
-  }
-
-  if (elements.exportMenu.parentElement === exportMenuHomeParent) {
-    return;
-  }
-
-  if (exportMenuHomeNextSibling && exportMenuHomeNextSibling.parentNode === exportMenuHomeParent) {
-    exportMenuHomeParent.insertBefore(elements.exportMenu, exportMenuHomeNextSibling);
-    return;
-  }
-
-  exportMenuHomeParent.appendChild(elements.exportMenu);
-}
-
-function positionFloatingExportMenu() {
-  if (!elements.exportMenu || !elements.exportMenuButton || !isExportMenuOpen()) {
-    return;
-  }
-
-  const gap = 4;
-  const rect = elements.exportMenuButton.getBoundingClientRect();
-  const viewportWidth = document.documentElement.clientWidth;
-  const viewportHeight = window.innerHeight;
-
-  elements.exportMenu.style.left = "0px";
-  elements.exportMenu.style.top = "0px";
-
-  const menuWidth = elements.exportMenu.offsetWidth || 228;
-  const menuHeight = elements.exportMenu.offsetHeight || 0;
-
-  let left = rect.right - menuWidth;
-  left = Math.max(8, Math.min(left, viewportWidth - menuWidth - 8));
-
-  let top = rect.bottom + gap;
-  if (menuHeight > 0 && top + menuHeight > viewportHeight - 8) {
-    const aboveTop = rect.top - menuHeight - gap;
-    top = aboveTop >= 8 ? aboveTop : Math.max(8, viewportHeight - menuHeight - 8);
-  }
-
-  elements.exportMenu.style.left = `${Math.round(left)}px`;
-  elements.exportMenu.style.top = `${Math.round(top)}px`;
-}
-
-function handleExportMenuKeydown(event) {
-  const menuItems = getExportMenuItems();
-  if (!menuItems.length) {
-    return;
-  }
-
-  const currentIndex = menuItems.indexOf(document.activeElement);
-
-  if (event.key === "Escape") {
-    event.preventDefault();
-    setExportMenuOpen(false);
-    elements.exportMenuButton.focus();
-    return;
-  }
-
-  if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) {
-    return;
-  }
-
-  event.preventDefault();
-
-  if (event.key === "Home") {
-    menuItems[0].focus();
-    return;
-  }
-
-  if (event.key === "End") {
-    menuItems[menuItems.length - 1].focus();
-    return;
-  }
-
-  const offset = event.key === "ArrowDown" ? 1 : -1;
-  const nextIndex = currentIndex < 0
-    ? 0
-    : (currentIndex + offset + menuItems.length) % menuItems.length;
-  menuItems[nextIndex].focus();
-}
-
-async function handleExportActionSelection(action) {
-  const selectedAction = String(action || "").trim();
-  if (!selectedAction) {
-    return;
-  }
-
+function exportData(action) {
   try {
-    let result = null;
-
-    if (selectedAction === "current") {
-      result = exportCurrentView();
-    } else if (selectedAction === "all") {
-      result = exportAllRequests();
-    } else if (selectedAction === "work-unit") {
-      result = exportByWorkUnit();
-    } else if (selectedAction === "executive") {
-      result = exportExecutiveSummary();
-    }
-
-    if (!result) {
+    if (!window.XLSX?.utils) throw new Error("Excel export library is unavailable.");
+    const workbook = window.XLSX.utils.book_new();
+    const used = new Set();
+    const dataRows = (records) => [exportColumns.map(([label]) => label), ...records.map((record) => exportColumns.map(([, select]) => select(record) ?? ""))];
+    if (action === "current" || action === "all") {
+      appendSheet(workbook, action === "all" ? "All Procurements" : "Filtered Procurements", dataRows(action === "all" ? state.records : state.filtered), used);
+    } else if (action === "work-unit") {
+      const groups = new Map();
+      state.records.forEach((record) => {
+        const key = record.workUnit;
+        if (!groups.has(key)) groups.set(key, []);
+        groups.get(key).push(record);
+      });
+      appendSheet(workbook, "Work Unit Summary", [["Work Unit", "Total Requests"], ...[...groups].map(([key, records]) => [key, records.length])], used);
+      groups.forEach((records, unit) => appendSheet(workbook, unit || "Blank Work Unit", dataRows(records), used));
+    } else if (action === "executive") {
+      const metrics = model.metrics(state.filtered);
+      appendSheet(workbook, "Executive Summary", [
+        ["Metric", "Value"], ["Total Requests", metrics.total], ["Active Requests", metrics.active],
+        ["Completed Requests", metrics.completed], ["Overdue Requests", metrics.overdue],
+        ["Total Dollar Amount", metrics.amount ?? "N/A"], ["Pending Liaison Review", "N/A"],
+        ["Awaiting Procurement", "N/A"], ["Awaiting Vendor", "N/A"], ["Average Days Open", "N/A"]
+      ], used);
+      const groups = new Map();
+      state.filtered.forEach((record) => {
+        if (!groups.has(record.workUnit)) groups.set(record.workUnit, []);
+        groups.get(record.workUnit).push(record);
+      });
+      appendSheet(workbook, "Work Unit Summary", [
+        ["Work Unit", "Total Requests", "Active Requests", "Completed Requests", "Overdue Requests"],
+        ...[...groups].map(([unit, records]) => {
+          const unitMetrics = model.metrics(records);
+          return [unit, unitMetrics.total, unitMetrics.active, unitMetrics.completed, unitMetrics.overdue];
+        })
+      ], used);
+      appendSheet(workbook, "Submitted vs Completed", [["Period", "Submitted", "Completed"], ...trendRows(state.filtered).map((row) => [row.month, row.submitted, row.completed])], used);
+      appendSheet(workbook, "Overdue Requests", dataRows(state.filtered.filter((record) => record.overdue === "Overdue")), used);
+      appendSheet(workbook, "Upcoming Deadlines", [["Upcoming Deadlines"], ["N/A: no definition provided"]], used);
+    } else {
       throw new Error("Unsupported export action.");
     }
-
-    showExportStatus(`Export complete: ${result.filename}`, "success");
+    const filename = `ISP_Procurement_Dashboard_${action}_${new Date().toISOString().slice(0, 10)}.xlsx`;
+    window.XLSX.writeFile(workbook, filename, { compression: true });
+    elements.exportStatusMessage.textContent = `Export complete: ${filename}`;
+    elements.exportStatusMessage.className = "export-status success";
   } catch (error) {
     console.error("Export generation failed.", error);
-    showExportStatus(`Export failed: ${extractErrorMessage(error)}`, "error");
+    elements.exportStatusMessage.textContent = `Export failed: ${error.message}`;
+    elements.exportStatusMessage.className = "export-status error";
   }
-}
-
-function showExportStatus(message, type) {
-  if (!elements.exportStatusMessage) {
-    return;
-  }
-
-  if (exportStatusTimerId) {
-    window.clearTimeout(exportStatusTimerId);
-    exportStatusTimerId = 0;
-  }
-
   elements.exportStatusMessage.hidden = false;
-  elements.exportStatusMessage.textContent = message;
-  elements.exportStatusMessage.classList.remove("success", "error");
-  if (type === "success" || type === "error") {
-    elements.exportStatusMessage.classList.add(type);
-  }
-
-  exportStatusTimerId = window.setTimeout(() => {
-    elements.exportStatusMessage.hidden = true;
-    elements.exportStatusMessage.textContent = "";
-    elements.exportStatusMessage.classList.remove("success", "error");
-    exportStatusTimerId = 0;
-  }, 5000);
 }
 
-function ensureXlsxLoaded() {
-  if (!window.XLSX || !window.XLSX.utils) {
-    throw new Error("Excel export library is unavailable. Refresh the page and try again.");
-  }
-}
-
-function formatExportDate(value) {
-  if (!value) {
-    return "";
-  }
-
-  if (value instanceof Date && !Number.isNaN(value.getTime())) {
-    return startOfDay(value);
-  }
-
-  return parseDate(value);
-}
-
-function sanitizeWorksheetName(name, usedNames = new Set()) {
-  const baseName = String(name || "Sheet")
-    .replace(EXPORT_INVALID_SHEET_CHARS, " ")
-    .replace(/\s+/g, " ")
-    .trim()
-    .replace(/^'+|'+$/g, "") || "Sheet";
-
-  let candidate = baseName.slice(0, EXPORT_MAX_SHEET_NAME_LENGTH) || "Sheet";
-  let suffix = 1;
-
-  while (usedNames.has(candidate.toLowerCase())) {
-    suffix += 1;
-    const suffixText = ` (${suffix})`;
-    const allowedBaseLength = Math.max(1, EXPORT_MAX_SHEET_NAME_LENGTH - suffixText.length);
-    candidate = `${baseName.slice(0, allowedBaseLength)}${suffixText}`;
-  }
-
-  usedNames.add(candidate.toLowerCase());
-  return candidate;
-}
-
-function sanitizeFilenameSegment(value) {
-  return String(value || "")
-    .trim()
-    .replace(/[<>:"/\\|?*]+/g, "")
-    .replace(/\s+/g, "_")
-    .replace(/^_+|_+$/g, "");
-}
-
-function getExportDateStamp() {
-  return new Date().toISOString().slice(0, 10);
-}
-
-function getDaysToCompleteForExport(record) {
-  const value = isOperationallyClosed(record)
-    ? daysToOperationalMilestone(record)
-    : daysInProgress(record);
-
-  return Number.isFinite(value) ? value : "";
-}
-
-function getExportRows(records) {
-  return records.map((record) => ({
-    procurementNumber: String(record.requisitionNumber || "").trim(),
-    requestTitle: String(record.requestTitle || "").trim(),
-    requestingDivision: String(record.division || "").trim(),
-    workUnit: getWorkUnitDisplay(record),
-    assignedLiaison: String(record.assignedLiaison || "").trim(),
-    submissionDate: formatExportDate(record.submissionDate),
-    needByDate: formatExportDate(record.needByDate),
-    status: String(record.status || "").trim(),
-    fiscalYear: String(record.fiscalYear || "").trim(),
-    amount: record.amount ? Number(record.amount) : "",
-    dateCompleted: formatExportDate(getOperationalCloseDate(record) || record.dateClosed),
-    daysToComplete: getDaysToCompleteForExport(record),
-    notes: String(record.notes || "").trim()
-  }));
-}
-
-function createWorksheetFromRows(rows, columns, worksheetName, usedSheetNames = new Set()) {
-  ensureXlsxLoaded();
-
-  const headers = columns.map((column) => column.label);
-  const bodyRows = rows.map((row) => columns.map((column) => row[column.key] ?? ""));
-  const worksheet = window.XLSX.utils.aoa_to_sheet([headers, ...bodyRows]);
-  applyWorksheetFormatting(worksheet, rows, columns);
-
-  return {
-    worksheet,
-    worksheetName: sanitizeWorksheetName(worksheetName, usedSheetNames)
-  };
-}
-
-function createDataWorksheet(records, worksheetName, usedSheetNames = new Set()) {
-  const rows = getExportRows(records);
-  return createWorksheetFromRows(rows, EXPORT_BASE_COLUMNS, worksheetName, usedSheetNames);
-}
-
-function estimateCellWidth(value) {
-  if (value instanceof Date && !Number.isNaN(value.getTime())) {
-    return 12;
-  }
-  const text = String(value ?? "").trim();
-  return Math.max(4, text.length + 2);
-}
-
-function applyWorksheetFormatting(worksheet, rows, columns) {
-  if (!worksheet["!ref"]) {
-    return;
-  }
-
-  const range = window.XLSX.utils.decode_range(worksheet["!ref"]);
-  const totalRows = rows.length + 1;
-
-  worksheet["!autofilter"] = {
-    ref: window.XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: totalRows - 1, c: columns.length - 1 } })
-  };
-
-  worksheet["!freeze"] = {
-    xSplit: 0,
-    ySplit: 1,
-    topLeftCell: "A2",
-    activePane: "bottomLeft",
-    state: "frozen"
-  };
-
-  worksheet["!cols"] = columns.map((column) => {
-    const contentWidths = rows.map((row) => estimateCellWidth(row[column.key]));
-    const maxContentWidth = Math.max(estimateCellWidth(column.label), ...contentWidths);
-    const boundedWidth = Math.min(column.maxWidth || 40, maxContentWidth);
-    return { wch: Math.max(10, boundedWidth) };
-  });
-
-  for (let c = range.s.c; c <= range.e.c; c += 1) {
-    const headerRef = window.XLSX.utils.encode_cell({ r: 0, c });
-    const headerCell = worksheet[headerRef];
-    if (headerCell) {
-      headerCell.s = { ...(headerCell.s || {}), ...EXPORT_HEADER_STYLE };
-    }
-  }
-
-  rows.forEach((_, rowIndex) => {
-    const sheetRow = rowIndex + 1;
-    const isAltRow = rowIndex % 2 === 1;
-
-    columns.forEach((column, columnIndex) => {
-      const cellRef = window.XLSX.utils.encode_cell({ r: sheetRow, c: columnIndex });
-      const cell = worksheet[cellRef];
-      if (!cell) {
-        return;
-      }
-
-      if (column.type === "date" && cell.v) {
-        cell.z = EXPORT_DATE_FORMAT;
-      } else if (column.type === "currency" && typeof cell.v === "number") {
-        cell.z = EXPORT_CURRENCY_FORMAT;
-      }
-
-      if (isAltRow) {
-        cell.s = { ...(cell.s || {}), ...EXPORT_ALT_ROW_STYLE };
-      }
-    });
-  });
-}
-
-function downloadWorkbook(workbook, filename) {
-  ensureXlsxLoaded();
-  window.XLSX.writeFile(workbook, filename, { compression: true });
-}
-
-function getActiveWorkUnitFilenameLabel() {
-  if (state.tableSelectedWorkUnit && state.tableSelectedWorkUnit !== ALL_WORK_UNITS_OPTION) {
-    return state.tableSelectedWorkUnit;
-  }
-  if (state.selectedWorkUnit && state.selectedWorkUnit !== ALL_WORK_UNITS_OPTION) {
-    return state.selectedWorkUnit;
-  }
-  return "";
-}
-
-function exportCurrentView() {
-  const dateStamp = getExportDateStamp();
-  const workbook = window.XLSX.utils.book_new();
-  const usedSheetNames = new Set();
-  const { worksheet, worksheetName } = createDataWorksheet(state.filteredRecords, "Filtered Procurements", usedSheetNames);
-
-  window.XLSX.utils.book_append_sheet(workbook, worksheet, worksheetName);
-
-  const workUnitLabel = sanitizeFilenameSegment(getActiveWorkUnitFilenameLabel());
-  const suffix = workUnitLabel ? `_${workUnitLabel}` : "";
-  const filename = `ISP_Procurement_Dashboard_${dateStamp}${suffix}.xlsx`;
-  downloadWorkbook(workbook, filename);
-
-  return {
-    filename,
-    recordsExported: state.filteredRecords.length
-  };
-}
-
-function exportAllRequests() {
-  const dateStamp = getExportDateStamp();
-  const workbook = window.XLSX.utils.book_new();
-  const usedSheetNames = new Set();
-  const { worksheet, worksheetName } = createDataWorksheet(state.records, "All Procurements", usedSheetNames);
-
-  window.XLSX.utils.book_append_sheet(workbook, worksheet, worksheetName);
-
-  const filename = `ISP_Procurement_Dashboard_All_Requests_${dateStamp}.xlsx`;
-  downloadWorkbook(workbook, filename);
-
-  return {
-    filename,
-    recordsExported: state.records.length
-  };
-}
-
-function buildWorkUnitAssignmentMap(records) {
-  const map = new Map();
-  const unassignedLabel = "Unassigned";
-
-  const addToGroup = (key, record) => {
-    if (!map.has(key)) {
-      map.set(key, []);
-    }
-    map.get(key).push(record);
-  };
-
-  records.forEach((record) => {
-    const knownUnits = getWorkUnits(record)
-      .map((unit) => String(unit || "").trim())
-      .filter((unit) => unit && normalizeWorkUnitKey(unit) !== "unknown");
-
-    if (!knownUnits.length) {
-      addToGroup(unassignedLabel, record);
-      return;
-    }
-
-    knownUnits.forEach((unit) => addToGroup(unit, record));
-  });
-
-  if (!map.has(unassignedLabel)) {
-    map.set(unassignedLabel, []);
-  }
-
-  return map;
-}
-
-function buildWorkUnitExportSummaryRows(workUnitAssignmentMap) {
-  const unassignedLabel = "Unassigned";
-  const keys = Array.from(workUnitAssignmentMap.keys());
-  const orderedKnownKeys = orderWorkUnits(keys.filter((key) => key !== unassignedLabel));
-  const orderedKeys = [...orderedKnownKeys, unassignedLabel];
-
-  return orderedKeys.map((workUnit) => {
-    const unitRecords = workUnitAssignmentMap.get(workUnit) || [];
-    const closedCount = unitRecords.filter((record) => isOperationallyClosed(record)).length;
-    const openCount = unitRecords.length - closedCount;
-    const overdueCount = unitRecords.filter((record) => isOverdue(record)).length;
-    const avgDaysInProgress = calculateAverageDaysInProgress(unitRecords);
-
-    return {
-      workUnit,
-      totalRequests: unitRecords.length,
-      openRequests: openCount,
-      closedRequests: closedCount,
-      overdueRequests: overdueCount,
-      averageDaysInProgress: avgDaysInProgress
-    };
-  });
-}
-
-function exportByWorkUnit() {
-  const dateStamp = getExportDateStamp();
-  const workbook = window.XLSX.utils.book_new();
-  const usedSheetNames = new Set();
-  const workUnitAssignmentMap = buildWorkUnitAssignmentMap(state.records);
-  const summaryRows = buildWorkUnitExportSummaryRows(workUnitAssignmentMap);
-
-  const summaryColumns = [
-    { key: "workUnit", label: "Work Unit", maxWidth: 34 },
-    { key: "totalRequests", label: "Total Requests", maxWidth: 16 },
-    { key: "openRequests", label: "Active Requests", maxWidth: 16 },
-    { key: "closedRequests", label: "Completed Requests", maxWidth: 18 },
-    { key: "overdueRequests", label: "Overdue Requests", maxWidth: 16 },
-    { key: "averageDaysInProgress", label: "Average Days in Progress", maxWidth: 24 }
-  ];
-
-  const summarySheet = createWorksheetFromRows(summaryRows, summaryColumns, "Work Unit Summary", usedSheetNames);
-  window.XLSX.utils.book_append_sheet(workbook, summarySheet.worksheet, summarySheet.worksheetName);
-
-  const unassignedLabel = "Unassigned";
-  const knownUnits = orderWorkUnits(Array.from(workUnitAssignmentMap.keys()).filter((key) => key !== unassignedLabel));
-  const orderedUnits = [...knownUnits, unassignedLabel];
-
-  orderedUnits.forEach((workUnit) => {
-    const unitRecords = workUnitAssignmentMap.get(workUnit) || [];
-    const sheetName = workUnit === unassignedLabel ? "Unassigned" : workUnit;
-    const { worksheet, worksheetName } = createDataWorksheet(unitRecords, sheetName, usedSheetNames);
-    window.XLSX.utils.book_append_sheet(workbook, worksheet, worksheetName);
-  });
-
-  const filename = `ISP_Procurement_Dashboard_By_Work_Unit_${dateStamp}.xlsx`;
-  downloadWorkbook(workbook, filename);
-
-  return {
-    filename,
-    workUnitSheetCount: orderedUnits.length
-  };
-}
-
-function exportExecutiveSummary() {
-  const dateStamp = getExportDateStamp();
-  const workbook = window.XLSX.utils.book_new();
-  const usedSheetNames = new Set();
-  const kpiSnapshot = getKpiSnapshot();
-
-  const executiveRows = [
-    { metric: "Report Title", value: "ISP Procurement Dashboard" },
-    { metric: "Export Date and Time", value: new Date().toLocaleString("en-US") },
-    { metric: "Active Dashboard Filter", value: buildFilterSummaryText() },
-    { metric: "Active Requests", value: kpiSnapshot.recordsInOpenStagesCount },
-    { metric: "Submitted", value: kpiSnapshot.statusCountMap.get("submitted") || 0 },
-    { metric: "Pending Liaison Review", value: kpiSnapshot.statusCountMap.get("pending liaison review") || 0 },
-    { metric: "Awaiting Information", value: kpiSnapshot.statusCountMap.get("awaiting information") || 0 },
-    { metric: "Completed Requests", value: kpiSnapshot.operationallyClosedCount },
-    { metric: "Due in 10 Days", value: kpiSnapshot.due10Count },
-    { metric: "Due in 5 Days", value: kpiSnapshot.due5Count },
-    { metric: "Due Today", value: kpiSnapshot.dueTodayCount },
-    { metric: "Overdue Requests", value: kpiSnapshot.overdueCount },
-    { metric: "Average Days in Progress", value: kpiSnapshot.avgDaysInProgress },
-    { metric: "Submitted This Month", value: kpiSnapshot.receivedThisMonth },
-    { metric: "Completed This Month", value: kpiSnapshot.completedThisMonth }
-  ];
-
-  const executiveColumns = [
-    { key: "metric", label: "Metric", maxWidth: 36 },
-    { key: "value", label: "Value", maxWidth: 72 }
-  ];
-
-  const executiveSheet = createWorksheetFromRows(executiveRows, executiveColumns, "Executive Summary", usedSheetNames);
-  window.XLSX.utils.book_append_sheet(workbook, executiveSheet.worksheet, executiveSheet.worksheetName);
-
-  const monthReference = getSelectedMonthReferenceDate();
-  const monthScopeRecords = getCurrentMonthMetricScopeRecords();
-  const unitsInScope = state.selectedWorkUnit === ALL_WORK_UNITS_OPTION
-    ? buildAvailableWorkUnits(state.scopedRecords)
-    : [state.selectedWorkUnit];
-  const workUnitRows = buildWorkUnitSummaryRows({
-    records: state.scopedRecords,
-    monthScopeRecords,
-    monthReference,
-    unitsInScope
-  }).map((row) => {
-    const unitRecords = state.scopedRecords.filter((record) => recordHasWorkUnit(record, row.workUnit));
-    return {
-      workUnit: row.workUnit,
-      submitted: unitRecords.filter((record) => statusEquals(record.status, "Submitted")).length,
-      pendingLiaisonReview: unitRecords.filter((record) => statusEquals(record.status, "Pending Liaison Review")).length,
-      awaitingInformation: unitRecords.filter((record) => statusEquals(record.status, "Awaiting Information")).length,
-      completed: row.closedTotal,
-      due10: row.due10,
-      due5: row.due5,
-      dueToday: row.dueToday,
-      overdue: row.overdue,
-      avgDays: row.avgDays,
-      submittedThisMonth: row.receivedThisMonth,
-      completedThisMonth: row.completedThisMonth,
-      total: row.total
-    };
-  });
-
-  const workUnitColumns = [
-    { key: "workUnit", label: "Work Unit", maxWidth: 34 },
-    { key: "submitted", label: "Submitted", maxWidth: 12 },
-    { key: "pendingLiaisonReview", label: "Pending Liaison Review", maxWidth: 24 },
-    { key: "awaitingInformation", label: "Awaiting Information", maxWidth: 22 },
-    { key: "completed", label: "Completed", maxWidth: 12 },
-    { key: "due10", label: "Due 10", maxWidth: 10 },
-    { key: "due5", label: "Due 5", maxWidth: 10 },
-    { key: "dueToday", label: "Due Today", maxWidth: 12 },
-    { key: "overdue", label: "Overdue", maxWidth: 10 },
-    { key: "avgDays", label: "Avg Days", maxWidth: 12 },
-    { key: "submittedThisMonth", label: "Submitted This Month", maxWidth: 22 },
-    { key: "completedThisMonth", label: "Completed This Month", maxWidth: 22 },
-    { key: "total", label: "Total", maxWidth: 10 }
-  ];
-
-  const workUnitSheet = createWorksheetFromRows(workUnitRows, workUnitColumns, "Work Unit Summary", usedSheetNames);
-  window.XLSX.utils.book_append_sheet(workbook, workUnitSheet.worksheet, workUnitSheet.worksheetName);
-
-  const trendRows = buildTrendRows().map((row) => ({
-    period: row.label,
-    submitted: row.received,
-    completed: row.completed
-  }));
-  const trendColumns = [
-    { key: "period", label: "Period", maxWidth: 16 },
-    { key: "submitted", label: "Submitted", maxWidth: 12 },
-    { key: "completed", label: "Completed", maxWidth: 12 }
-  ];
-  const trendSheet = createWorksheetFromRows(trendRows, trendColumns, "Submitted vs Completed", usedSheetNames);
-  window.XLSX.utils.book_append_sheet(workbook, trendSheet.worksheet, trendSheet.worksheetName);
-
-  const overdueRecords = state.scopedRecords.filter((record) => isOverdue(record));
-  const overdueSheet = createDataWorksheet(overdueRecords, "Overdue Requests", usedSheetNames);
-  window.XLSX.utils.book_append_sheet(workbook, overdueSheet.worksheet, overdueSheet.worksheetName);
-
-  const upcomingRecords = state.scopedRecords
-    .filter((record) => isDeadlineEligible(record))
-    .map((record) => ({
-      ...record,
-      _dueInDays: daysUntil(record.due_date)
-    }))
-    .sort((a, b) => a._dueInDays - b._dueInDays);
-  const upcomingSheet = createDataWorksheet(upcomingRecords, "Upcoming Deadlines", usedSheetNames);
-  window.XLSX.utils.book_append_sheet(workbook, upcomingSheet.worksheet, upcomingSheet.worksheetName);
-
-  const filename = `ISP_Procurement_Dashboard_Executive_Summary_${dateStamp}.xlsx`;
-  downloadWorkbook(workbook, filename);
-
-  return {
-    filename,
-    worksheetCount: 5
-  };
-}
-
-function escapeHtml(value) {
-  return String(value)
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/\"/g, "&quot;")
-    .replace(/'/g, "&#39;");
-}
+initialize();

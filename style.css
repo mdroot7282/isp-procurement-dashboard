@@ -932,7 +932,7 @@ body.dark .diagnostics-admin-panel {
   overflow-x: hidden;
 }
 
-.foia-table-wrap {
+.procurement-table-wrap {
   height: 100%;
   overflow-y: auto;
   overflow-x: auto;
@@ -942,103 +942,103 @@ body.dark .diagnostics-admin-panel {
   overflow: auto;
 }
 
-.foia-table-wrap table {
+.procurement-table-wrap table {
   table-layout: auto;
   min-width: 1320px;
   width: 100%;
 }
 
-.foia-table-wrap th,
-.foia-table-wrap td {
+.procurement-table-wrap th,
+.procurement-table-wrap td {
   overflow-wrap: normal;
   word-break: normal;
   overflow: hidden;
   vertical-align: middle;
 }
 
-.foia-table-wrap th {
+.procurement-table-wrap th {
   white-space: nowrap;
 }
 
-.foia-table-wrap th:nth-child(1),
-.foia-table-wrap td:nth-child(1) {
+.procurement-table-wrap th:nth-child(1),
+.procurement-table-wrap td:nth-child(1) {
   min-width: 300px;
   width: 28%;
 }
 
-.foia-table-wrap th:nth-child(2),
-.foia-table-wrap td:nth-child(2) {
+.procurement-table-wrap th:nth-child(2),
+.procurement-table-wrap td:nth-child(2) {
   min-width: 150px;
   width: 12%;
 }
 
-.foia-table-wrap th:nth-child(3),
-.foia-table-wrap td:nth-child(3) {
+.procurement-table-wrap th:nth-child(3),
+.procurement-table-wrap td:nth-child(3) {
   min-width: 210px;
   width: 17%;
 }
 
-.foia-table-wrap th:nth-child(4),
-.foia-table-wrap td:nth-child(4) {
+.procurement-table-wrap th:nth-child(4),
+.procurement-table-wrap td:nth-child(4) {
   min-width: 170px;
   width: 13%;
 }
 
-.foia-table-wrap th:nth-child(5),
-.foia-table-wrap td:nth-child(5) {
+.procurement-table-wrap th:nth-child(5),
+.procurement-table-wrap td:nth-child(5) {
   min-width: 125px;
   width: 10%;
 }
 
-.foia-table-wrap th:nth-child(6),
-.foia-table-wrap td:nth-child(6) {
+.procurement-table-wrap th:nth-child(6),
+.procurement-table-wrap td:nth-child(6) {
   min-width: 120px;
   width: 9%;
 }
 
-.foia-table-wrap th:nth-child(7),
-.foia-table-wrap td:nth-child(7) {
+.procurement-table-wrap th:nth-child(7),
+.procurement-table-wrap td:nth-child(7) {
   min-width: 180px;
   width: 14%;
 }
 
-.foia-table-wrap th:nth-child(8),
-.foia-table-wrap td:nth-child(8) {
+.procurement-table-wrap th:nth-child(8),
+.procurement-table-wrap td:nth-child(8) {
   min-width: 130px;
   width: 10%;
 }
 
-.foia-table-wrap td:nth-child(2) {
+.procurement-table-wrap td:nth-child(2) {
   white-space: normal;
   overflow: hidden;
   text-overflow: clip;
 }
 
-.foia-table-wrap td:nth-child(1),
-.foia-table-wrap td:nth-child(4),
-.foia-table-wrap td:nth-child(5),
-.foia-table-wrap td:nth-child(6),
-.foia-table-wrap td:nth-child(7),
-.foia-table-wrap td:nth-child(8) {
+.procurement-table-wrap td:nth-child(1),
+.procurement-table-wrap td:nth-child(4),
+.procurement-table-wrap td:nth-child(5),
+.procurement-table-wrap td:nth-child(6),
+.procurement-table-wrap td:nth-child(7),
+.procurement-table-wrap td:nth-child(8) {
   white-space: normal;
 }
 
-.foia-table-wrap td:nth-child(5),
-.foia-table-wrap td:nth-child(6),
-.foia-table-wrap td:nth-child(7),
-.foia-table-wrap td:nth-child(8) {
+.procurement-table-wrap td:nth-child(5),
+.procurement-table-wrap td:nth-child(6),
+.procurement-table-wrap td:nth-child(7),
+.procurement-table-wrap td:nth-child(8) {
   overflow-wrap: normal;
   word-break: normal;
 }
 
-.foia-table-wrap th:nth-child(5),
-.foia-table-wrap td:nth-child(5) {
+.procurement-table-wrap th:nth-child(5),
+.procurement-table-wrap td:nth-child(5) {
   white-space: normal;
   word-break: normal;
   overflow-wrap: normal;
 }
 
-.foia-table-wrap th:nth-child(8) {
+.procurement-table-wrap th:nth-child(8) {
   text-align: right;
   white-space: nowrap;
   word-break: normal;
@@ -1046,12 +1046,12 @@ body.dark .diagnostics-admin-panel {
   line-height: 1.15;
 }
 
-.foia-table-wrap td:nth-child(8) {
+.procurement-table-wrap td:nth-child(8) {
   text-align: right;
   white-space: nowrap;
 }
 
-.foia-table-wrap .status-chip {
+.procurement-table-wrap .status-chip {
   display: inline-block;
   max-width: 100%;
   white-space: normal;
@@ -1220,31 +1220,6 @@ body.dark .alert-item {
 }
 
 .status-closed {
-  background: rgba(39, 174, 96, 0.2);
-  color: var(--success);
-}
-
-.status-1-new {
-  background: rgba(30, 107, 174, 0.18);
-  color: #0c4a79;
-}
-
-.status-2-in-progress {
-  background: rgba(243, 156, 18, 0.2);
-  color: var(--warning);
-}
-
-.status-3-pending-with-legal {
-  background: rgba(171, 117, 14, 0.2);
-  color: #6f4304;
-}
-
-.status-4-work-unit-responded {
-  background: rgba(111, 84, 166, 0.2);
-  color: #4e3779;
-}
-
-.status-5-dci-completed {
   background: rgba(39, 174, 96, 0.2);
   color: var(--success);
 }
