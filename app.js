@@ -330,14 +330,14 @@ function render() {
   if (!state.filtered.some((record) => record.id === state.selectedId)) state.selectedId = state.filtered[0]?.id || "";
   const metrics = model.metrics(state.filtered);
   elements.kpiStatusNew.textContent = String(metrics.active);
-  elements.kpiStatusInProgress.textContent = "N/A";
-  elements.kpiStatusPendingRedactions.textContent = "N/A";
-  elements.kpiDue10.textContent = "N/A";
+  elements.kpiStatusInProgress.textContent = String(metrics.pendingLiaison);
+  elements.kpiStatusPendingRedactions.textContent = String(metrics.awaitingProcurement);
+  elements.kpiDue10.textContent = String(metrics.awaitingVendor);
   elements.kpiStatusCompleted.textContent = String(metrics.completed);
   elements.kpiOverdue.textContent = String(metrics.overdue);
-  elements.kpiDue5.textContent = metrics.amount === null ? "N/A" : currency(metrics.amount);
-  elements.kpiDue5.title = metrics.amount === null ? "One or more amounts are missing or invalid." : currency(metrics.amount);
-  elements.kpiAvgDaysInProgress.textContent = "N/A";
+  elements.kpiDue5.textContent = currency(metrics.amount);
+  elements.kpiDue5.title = currency(metrics.amount);
+  elements.kpiAvgDaysInProgress.textContent = metrics.averageDaysOpen.toLocaleString("en-US", { maximumFractionDigits: 2 });
   elements.kpiScopeSummary.textContent = `Showing ${metrics.total} requests across current procurement filters.`;
   renderChart(elements.divisionChartList, state.filtered, (record) => record.divisions);
   renderChart(elements.statusChartList, state.filtered, (record) => record.statuses);
@@ -381,7 +381,9 @@ function renderTrend() {
 }
 
 function currency(value) {
-  return value === null ? "" : value.toLocaleString("en-US", { style: "currency", currency: "USD" });
+  return value === null ? "" : value.toLocaleString("en-US", {
+    style: "currency", currency: "USD", minimumFractionDigits: 2, maximumFractionDigits: 2
+  });
 }
 
 function renderTable() {
@@ -568,8 +570,9 @@ function exportData(action) {
       appendSheet(workbook, "Executive Summary", [
         ["Metric", "Value"], ["Total Requests", metrics.total], ["Active Requests", metrics.active],
         ["Completed Requests", metrics.completed], ["Overdue Requests", metrics.overdue],
-        ["Total Dollar Amount", metrics.amount ?? "N/A"], ["Pending Liaison Review", "N/A"],
-        ["Awaiting Procurement", "N/A"], ["Awaiting Vendor", "N/A"], ["Average Days Open", "N/A"]
+        ["Total Dollar Amount", metrics.amount], ["Pending Liaison Review", metrics.pendingLiaison],
+        ["Awaiting Procurement", metrics.awaitingProcurement], ["Awaiting Vendor", metrics.awaitingVendor],
+        ["Average Days Open", metrics.averageDaysOpen]
       ], used);
       const groups = new Map();
       state.filtered.forEach((record) => {

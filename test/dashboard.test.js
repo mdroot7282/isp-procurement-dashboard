@@ -46,8 +46,8 @@ function dashboard({ signedIn = true, badSite = false, denied = false } = {}) {
   const site = { id: "ilgov.sharepoint.com,ce704da6-6d94-4156-a828-4553989618f1,56820fe1-3a1b-476e-8632-8484ef007e9f", webUrl: badSite ? "https://ilgov.sharepoint.com/teams/Other" : "https://ilgov.sharepoint.com/teams/ISP-Procurement" };
   const list = { id: "249135c6-410d-4305-934e-09fa25cf0f45", displayName: "ISP Procurement Form Tracker", webUrl: "https://ilgov.sharepoint.com/teams/ISP-Procurement/Lists/ISP%20Procurement%20Form%20Tracker" };
   const items = [
-    { id: "1", fields: { Request_x0020_Title: "<img src=x onerror=alert(1)>", Division: ["Patrol", "Forensics"], ProcurementStatusQuick: ["Complete", "Pending Vendor"], InProgress_x002f_Complete: "In Progress", Overdue: "Overdue", Days_x0020_Left: 4, Amount: 0 } },
-    { id: "2", fields: { Request_x0020_Title: "Second", Division: "Patrol", ProcurementStatusQuick: "Pending Liaison", InProgress_x002f_Complete: "Complete", Overdue: "", Amount: 10 } }
+    { id: "1", fields: { Request_x0020_Title: "<img src=x onerror=alert(1)>", Division: ["Patrol", "Forensics"], ProcurementStatusQuick: ["Complete", "Pending Vendor", "Liaison reviewing documents submitted", "Questions for Procurement"], InProgress_x002f_Complete: "In Progress", Overdue: "Overdue", Days_x0020_Left: 4, Amount: 0 } },
+    { id: "2", fields: { Request_x0020_Title: "Second", Division: "Patrol", ProcurementStatusQuick: "Pending Liaison", InProgress_x002f_Complete: "Complete", Overdue: "", Amount: 10.75 } }
   ];
   class Msal {
     async initialize() {}
@@ -111,7 +111,11 @@ test("existing MSAL sign-in and delegated data retrieval render independent sour
   assert.equal(app.nodes.get("kpiStatusNew").textContent, "1");
   assert.equal(app.nodes.get("kpiStatusCompleted").textContent, "1");
   assert.equal(app.nodes.get("kpiOverdue").textContent, "1");
-  assert.equal(app.nodes.get("kpiAvgDaysInProgress").textContent, "N/A");
+  assert.equal(app.nodes.get("kpiStatusInProgress").textContent, "1");
+  assert.equal(app.nodes.get("kpiStatusPendingRedactions").textContent, "1");
+  assert.equal(app.nodes.get("kpiDue10").textContent, "1");
+  assert.equal(app.nodes.get("kpiDue5").textContent, "$10.75");
+  assert.equal(app.nodes.get("kpiAvgDaysInProgress").textContent, "0");
   assert.match(app.nodes.get("procurementTableBody").innerHTML, /&lt;img src=x onerror=alert\(1\)&gt;/);
   assert.doesNotMatch(app.nodes.get("procurementTableBody").innerHTML, /<img/);
   assert.match(app.nodes.get("detailContent").innerHTML, /Days Left/);
@@ -131,8 +135,40 @@ test("division and multi-choice status are display filters only", async () => {
   assert.equal(app.api.state.filtered[0].id, "1");
   assert.equal(app.nodes.get("kpiStatusNew").textContent, "1");
   assert.equal(app.nodes.get("kpiStatusCompleted").textContent, "0");
+  assert.equal(app.nodes.get("kpiStatusInProgress").textContent, "1");
+  assert.equal(app.nodes.get("kpiStatusPendingRedactions").textContent, "1");
+  assert.equal(app.nodes.get("kpiDue10").textContent, "1");
+  assert.equal(app.nodes.get("kpiDue5").textContent, "$0.00");
+  assert.equal(app.nodes.get("kpiAvgDaysInProgress").textContent, "0");
   assert.equal(app.nodes.get("kpiScopeSummary").textContent, "Showing 1 requests across current procurement filters.");
   assert.equal(app.api.state.records.length, 2);
+});
+
+test("average days open and empty KPI counts follow the current filters", async () => {
+  const app = dashboard();
+  await app.api.initialize();
+  const day = (offset) => {
+    const value = new Date();
+    value.setDate(value.getDate() - offset);
+    return `${value.getFullYear()}-${String(value.getMonth() + 1).padStart(2, "0")}-${String(value.getDate()).padStart(2, "0")}`;
+  };
+  app.api.state.records[0].submissionDay = day(3);
+  app.api.state.records[1].progress = "In Progress";
+  app.api.state.records[1].submissionDay = day(2);
+  app.api.render();
+  assert.equal(app.nodes.get("kpiAvgDaysInProgress").textContent, "2.5");
+  app.nodes.get("tableWorkUnitFilter").value = "Forensics";
+  app.api.render();
+  assert.equal(app.nodes.get("kpiAvgDaysInProgress").textContent, "3");
+  app.api.exportData("executive");
+  const exported = Object.fromEntries(app.downloads[0].book.sheets[0].sheet.rows.slice(1));
+  assert.equal(exported["Average Days Open"], 3);
+  app.nodes.get("tableWorkUnitFilter").value = "Justice Services";
+  app.api.render();
+  for (const id of ["kpiStatusInProgress", "kpiStatusPendingRedactions", "kpiDue10", "kpiAvgDaysInProgress"]) {
+    assert.equal(app.nodes.get(id).textContent, "0");
+  }
+  assert.equal(app.nodes.get("kpiDue5").textContent, "$0.00");
 });
 
 test("no account invokes the existing MSAL redirect without requesting Graph data", async () => {
@@ -159,6 +195,12 @@ test("exports filtered, all, work-unit and executive workbooks", async () => {
   ]);
   assert.equal(executive[3].sheet.rows.length, 2);
   assert.equal(executive[4].sheet.rows[1][0], "N/A: no definition provided");
+  const metrics = Object.fromEntries(executive[0].sheet.rows.slice(1));
+  assert.equal(metrics["Pending Liaison Review"], 1);
+  assert.equal(metrics["Awaiting Procurement"], 1);
+  assert.equal(metrics["Awaiting Vendor"], 1);
+  assert.equal(metrics["Total Dollar Amount"], 0);
+  assert.equal(metrics["Average Days Open"], 0);
 });
 
 test("does not fetch or display records when preflight fails or delegated access is denied", async () => {

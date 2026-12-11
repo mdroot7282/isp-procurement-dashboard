@@ -81,14 +81,24 @@
     };
   }
 
-  function metrics(records) {
-    const amounts = records.map((record) => record.amount);
+  function metrics(records, today = new Date()) {
+    const uniqueRecords = [...new Map(records.map((record) => [record.id, record])).values()];
+    const todayUtc = Date.UTC(today.getFullYear(), today.getMonth(), today.getDate());
+    const daysOpen = uniqueRecords
+      .filter((record) => record.progress === "In Progress" && date(record.submissionDay))
+      .map((record) => (todayUtc - Date.parse(`${record.submissionDay}T00:00:00Z`)) / 86400000);
+    const countStatus = (status) => uniqueRecords.filter((record) => record.statuses.includes(status)).length;
+
     return {
-      total: records.length,
-      active: records.filter((record) => record.progress === "In Progress").length,
-      completed: records.filter((record) => record.progress === "Complete").length,
-      overdue: records.filter((record) => record.overdue === "Overdue").length,
-      amount: amounts.every((value) => value !== null) ? amounts.reduce((sum, value) => sum + value, 0) : null
+      total: uniqueRecords.length,
+      active: uniqueRecords.filter((record) => record.progress === "In Progress").length,
+      completed: uniqueRecords.filter((record) => record.progress === "Complete").length,
+      overdue: uniqueRecords.filter((record) => record.overdue === "Overdue").length,
+      pendingLiaison: countStatus("Liaison reviewing documents submitted"),
+      awaitingProcurement: countStatus("Questions for Procurement"),
+      awaitingVendor: countStatus("Pending Vendor"),
+      amount: uniqueRecords.reduce((sum, record) => sum + (Number.isFinite(record.amount) ? record.amount : 0), 0),
+      averageDaysOpen: daysOpen.length ? daysOpen.reduce((sum, days) => sum + days, 0) / daysOpen.length : 0
     };
   }
 

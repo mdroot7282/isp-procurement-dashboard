@@ -28,7 +28,10 @@ test("maps verified fields without overriding conflicting statuses or progress",
   assert.equal(record.needByDate, "2025-02-29");
   assert.equal(record.needByDay, "");
   assert.equal(record.requestTitle, "<img src=x onerror=alert(1)>");
-  assert.deepEqual(model.metrics([record]), { total: 1, active: 1, completed: 0, overdue: 1, amount: 0 });
+  assert.deepEqual(model.metrics([record], new Date(2025, 2, 2)), {
+    total: 1, active: 1, completed: 0, overdue: 1, pendingLiaison: 0,
+    awaitingProcurement: 0, awaitingVendor: 1, amount: 0, averageDaysOpen: 2
+  });
 });
 
 test("handles scalar choices, missing values, invalid numbers and exact overdue values", () => {
@@ -40,10 +43,37 @@ test("handles scalar choices, missing values, invalid numbers and exact overdue 
   assert.equal(empty.progress, "");
   assert.equal(empty.daysLeft, null);
   assert.equal(active.amount, null);
-  assert.deepEqual(model.metrics([active, empty]), { total: 2, active: 0, completed: 1, overdue: 0, amount: null });
+  assert.deepEqual(model.metrics([active, empty]), {
+    total: 2, active: 0, completed: 1, overdue: 0, pendingLiaison: 0,
+    awaitingProcurement: 0, awaitingVendor: 1, amount: 0, averageDaysOpen: 0
+  });
   assert.equal(model.number("12abc"), null);
   assert.equal(model.number(""), null);
   assert.equal(model.date("2025-02-30"), "");
+});
+
+test("counts each matching item once and averages valid active dates by calendar day", () => {
+  const first = model.mapItem({
+    id: "1",
+    fields: {
+      ProcurementStatusQuick: ["Liaison reviewing documents submitted", "Liaison reviewing documents submitted", "Questions for Procurement", "Pending Vendor"],
+      InProgress_x002f_Complete: "In Progress", Submission_x0020_Date: "2024-03-09T23:59:00Z", Amount: 10.25
+    }
+  });
+  const second = model.mapItem({
+    id: "2",
+    fields: {
+      ProcurementStatusQuick: "Pending Vendor", InProgress_x002f_Complete: "In Progress",
+      Submission_x0020_Date: "2024-03-10", Amount: "5.50"
+    }
+  });
+  const invalidDate = model.mapItem({ id: "3", fields: { InProgress_x002f_Complete: "In Progress", Submission_x0020_Date: "2024-02-30", Amount: "invalid" } });
+  const completed = model.mapItem({ id: "4", fields: { InProgress_x002f_Complete: "Complete", Submission_x0020_Date: "2020-01-01", Amount: null } });
+  const metrics = model.metrics([first, first, second, invalidDate, completed], new Date(2024, 2, 11, 12));
+  assert.deepEqual(metrics, {
+    total: 4, active: 3, completed: 1, overdue: 0, pendingLiaison: 1,
+    awaitingProcurement: 1, awaitingVendor: 2, amount: 15.75, averageDaysOpen: 1.5
+  });
 });
 
 test("only requests mapped, non-personal, dashboard fields", () => {

@@ -19,10 +19,12 @@ from being displayed. See `procurementFieldMappings.js` and
   division is not an authorization rule.
 - The overdue count uses only the exact `Overdue` choice. Days Left comes
   directly from the calculated list field.
-- Missing values remain blank. KPI categories without a defined source,
-  average days open, and monthly completion counts display `N/A`; the list
-  does not provide a verified completion date.
-- Total amount displays `N/A` if any included amount is missing or invalid.
+- The liaison, procurement, and vendor KPIs count the exact corresponding
+  procurement status choices. Total amount sums numeric values only.
+- Average days open uses calendar days since submission for in-progress
+  requests with valid submission dates; it displays zero if none qualify.
+  Monthly completion counts display `N/A` because the list does not provide
+  a verified completion date.
 - Search and filters affect the displayed view; Export All Requests uses all
   items returned by Graph for the signed-in user.
 
