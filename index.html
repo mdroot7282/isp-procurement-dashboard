@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Public+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="style.css?v=delegated-audit-20261215">
 </head>
 <body>
   <main id="authShell" class="auth-shell" aria-live="polite">
@@ -276,35 +276,59 @@
           </aside>
         </section>
 
-        <section class="panel diagnostics-admin-panel" aria-label="Administrator diagnostics">
-          <details class="diagnostics-accordion">
+      </section>
+    </main>
+  </div>
+
+        <section class="panel diagnostics-admin-panel" aria-label="Temporary connection diagnostics">
+          <details class="diagnostics-accordion" open>
             <summary class="diagnostics-accordion-summary">
-              <span class="diagnostics-admin-title">Connection Diagnostics (Administrator)</span>
-              <span class="diagnostics-admin-note">For troubleshooting and system diagnostics only.</span>
+              <span class="diagnostics-admin-title">Temporary Connection Diagnostics</span>
+              <span class="diagnostics-admin-note">Visible even when retrieval fails. No tokens or record contents are shown. Refresh Now bypasses the MSAL token cache.</span>
             </summary>
             <div class="connection-diagnostics" aria-label="Connection diagnostics">
               <ul>
                 <li><span>Authentication status</span><strong id="diagAuthStatus">Not signed in</strong></li>
                 <li><span>Signed-in user</span><strong id="diagSignedInUser">N/A</strong></li>
-                <li><span>Site resolved</span><strong id="diagSiteResolved">No</strong></li>
-                <li><span>List resolved</span><strong id="diagListResolved">No</strong></li>
-                <li><span>Live items loaded</span><strong id="diagLiveItemsLoaded">0</strong></li>
+                <li><span>Diagnostic build / MSAL version</span><strong id="diagRevision">Not initialized</strong></li>
+                <li><span>Token acquisition / cache</span><strong id="diagTokenStatus">Not acquired</strong></li>
+                <li><span>Token account</span><strong id="diagTokenAccount">N/A</strong></li>
+                <li><span>Tenant checks</span><strong id="diagTenant">Not checked</strong></li>
+                <li><span>Application client ID</span><strong id="diagClientId">Not initialized</strong></li>
+                <li><span>Account verified by Microsoft Graph</span><strong id="diagGraphIdentity">Not verified</strong></li>
+                <li><span>Graph token audience check</span><strong id="diagGraphAudience">Not verified by Graph</strong></li>
+                <li><span>Requested delegated scopes</span><strong id="diagRequestedScopes">Not requested</strong></li>
+                <li><span>Returned delegated scopes (MSAL metadata)</span><strong id="diagScopes">Not acquired</strong></li>
+                <li><span>Graph request status</span><strong id="diagGraphStatus">Not requested</strong></li>
+                <li><span>Site verification status</span><strong id="diagSiteResolved">Not verified</strong></li>
+                <li><span>List verification status</span><strong id="diagListResolved">Not verified</strong></li>
+                <li><span>Raw item occurrences retrieved</span><strong id="diagRawRecords">0</strong></li>
+                <li><span>Unique item IDs after source validation</span><strong id="diagUniqueRecords">0</strong></li>
+                <li><span>Records after normalization</span><strong id="diagNormalizedRecords">0</strong></li>
+                <li><span>Records after filtering</span><strong id="diagFilteredRecords">0</strong></li>
+                <li><span>Item pages retrieved</span><strong id="diagItemPages">0</strong></li>
+                <li><span>Column metadata pages retrieved</span><strong id="diagMetadataPages">0</strong></li>
+                <li><span>Records currently loaded for display</span><strong id="diagLiveItemsLoaded">0</strong></li>
+                <li><span>Current / failed stage</span><strong id="diagStage">Not started</strong></li>
+                <li><span>Result interpretation</span><strong id="diagOutcome">Not started</strong></li>
+                <li><span>Active display filters (no search text)</span><strong id="diagActiveFilters">None</strong></li>
+                <li><span>Graph / retrieval error code</span><strong id="diagGraphErrorCode">None</strong></li>
+                <li><span>Graph / retrieval error message</span><strong id="diagGraphErrorMessage">None</strong></li>
                 <li><span>Current data source</span><strong id="diagDataSource">None</strong></li>
                 <li><span>Last successful refresh</span><strong id="diagLastUpdated">Never</strong></li>
               </ul>
+              <h3>Graph request URLs and HTTP responses (last 20 attempts; cursors redacted)</h3>
+              <pre id="diagGraphRequests">None</pre>
             </div>
           </details>
         </section>
-      </section>
-    </main>
-  </div>
 
   <script src="vendor/msal-browser.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/xlsx/dist/xlsx.full.min.js"></script>
-  <script src="graph-config.js"></script>
-  <script src="procurement-source.js"></script>
-  <script src="procurementFieldMappings.js"></script>
-  <script src="procurement-model.js"></script>
-  <script src="app.js"></script>
+  <script src="graph-config.js?v=delegated-audit-20261215"></script>
+  <script src="procurement-source.js?v=delegated-audit-20261215"></script>
+  <script src="procurementFieldMappings.js?v=delegated-audit-20261215"></script>
+  <script src="procurement-model.js?v=delegated-audit-20261215"></script>
+  <script src="app.js?v=delegated-audit-20261215"></script>
 </body>
 </html>

@@ -147,3 +147,19 @@ test("rejects untrusted item pagination and conflicting duplicate IDs", async ()
     { value: [{ id: "1", fields: { Title: "B" } }] }
   ]), model.fieldNames), /conflicting versions/);
 });
+
+test("progress reports verified metadata and raw item counts without publishing record bodies", async () => {
+  const progress = [];
+  const next = `https://graph.microsoft.com/v1.0/sites/${siteId}/lists/${list.id}/items?$skiptoken=next`;
+  const item = { id: "1", fields: { Title: "Synthetic record body" } };
+  await source.read(graph([
+    site, list, { value: requiredColumns },
+    { value: [item], "@odata.nextLink": next },
+    { value: [item] }
+  ]), model.fieldNames, { onProgress: (event) => progress.push(event) });
+  assert.ok(progress.some((event) => event.stage === "site" && event.verified));
+  assert.ok(progress.some((event) => event.stage === "list" && event.verified));
+  assert.ok(progress.some((event) => event.stage === "columns" && event.metadataPages === 1));
+  assert.deepEqual(progress.at(-1), { stage: "items", itemPages: 2, rawCount: 2, uniqueCount: 1 });
+  assert.doesNotMatch(JSON.stringify(progress), /Synthetic record body|fields|skiptoken/);
+});

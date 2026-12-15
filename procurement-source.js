@@ -32,27 +32,32 @@
     return `${url.origin.toLowerCase()}${path.replace(/\/+$/, "").toLowerCase()}`;
   }
 
-  async function inspect(fetchGraph) {
+  async function inspect(fetchGraph, { onProgress } = {}) {
+    onProgress?.({ stage: "site", verified: false });
     const site = (await fetchGraph(`${graphRoot}/sites/ilgov.sharepoint.com:${sitePath}?$select=id,webUrl`)).data;
     if (String(site?.id || "").toLowerCase() !== expectedSiteId
       || normalizedUrl(site.webUrl) !== normalizedUrl(siteUrl)) {
       throw verificationError("The resolved SharePoint site is not the expected procurement site.");
     }
+    onProgress?.({ stage: "site", verified: true });
 
     const siteId = encodeURIComponent(site.id);
     const listEndpoint = `${graphRoot}/sites/${siteId}/lists/${listId}`;
+    onProgress?.({ stage: "list", verified: false });
     const list = (await fetchGraph(`${listEndpoint}?$select=id,displayName,webUrl`)).data;
     if (String(list?.id || "").toLowerCase() !== listId
       || list?.displayName !== listName
       || normalizedUrl(list.webUrl) !== normalizedUrl(listUrl)) {
       throw verificationError("The resolved SharePoint list is not the expected procurement list.");
     }
+    onProgress?.({ stage: "list", verified: true });
 
     const columns = [];
     const seen = new Set();
     const expectedPath = decodeURIComponent(new URL(`${listEndpoint}/columns`).pathname).toLowerCase();
     let nextUrl = `${listEndpoint}/columns?$select=id,name,displayName,hidden,readOnly,required,text,choice,currency,dateTime,personOrGroup,lookup,boolean,number`;
 
+    onProgress?.({ stage: "columns", metadataPages: 0 });
     while (nextUrl) {
       let url;
       try {
@@ -71,6 +76,7 @@
         throw verificationError("SharePoint column metadata is incomplete.");
       }
       columns.push(...page.value);
+      onProgress?.({ stage: "columns", metadataPages: seen.size });
       nextUrl = page["@odata.nextLink"] || null;
     }
     if (!columns.length || columns.some((column) => !column.name)) {
@@ -79,11 +85,11 @@
     return { site, list, columns };
   }
 
-  async function read(fetchGraph, fieldNames) {
+  async function read(fetchGraph, fieldNames, options) {
     if (!Array.isArray(fieldNames) || !fieldNames.length || fieldNames.some((name) => !/^[A-Za-z0-9_]+$/.test(name))) {
       throw new Error("The requested procurement field configuration is invalid.");
     }
-    const { site, list, columns } = await inspect(fetchGraph);
+    const { site, list, columns } = await inspect(fetchGraph, options);
     const available = new Set(columns.map((column) => column.name));
     const missing = fieldNames.filter((name) => !available.has(name));
     if (missing.length) {
@@ -100,8 +106,10 @@
     const expectedPath = decodeURIComponent(new URL(endpoint).pathname).toLowerCase();
     const seenPages = new Set();
     const items = new Map();
+    let rawCount = 0;
     let nextUrl = `${endpoint}?$select=id&$expand=fields($select=${fieldNames.join(",")})`;
 
+    options?.onProgress?.({ stage: "items", itemPages: 0, rawCount: 0, uniqueCount: 0 });
     while (nextUrl) {
       let url;
       try {
@@ -119,6 +127,8 @@
       if (!Array.isArray(page?.value)) {
         throw new Error("SharePoint item data is incomplete.");
       }
+      rawCount += page.value.length;
+      options?.onProgress?.({ stage: "items", itemPages: seenPages.size, rawCount, uniqueCount: items.size });
       for (const item of page.value) {
         if (typeof item?.id !== "string" || !item.id || !item.fields || typeof item.fields !== "object") {
           throw new Error("A SharePoint list item is missing its ID or fields.");
@@ -128,6 +138,7 @@
         }
         items.set(item.id, item);
       }
+      options?.onProgress?.({ stage: "items", itemPages: seenPages.size, rawCount, uniqueCount: items.size });
       nextUrl = page["@odata.nextLink"] || null;
     }
     return { site, list, columns, items: [...items.values()] };
